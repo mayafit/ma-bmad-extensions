@@ -369,11 +369,12 @@ def c_installs_alone(r) -> None:
     """AC6 (NFR84): ma-atlassian installs on its own, with no sibling module present."""
     if r.skills_cli is None:
         raise Prerequisite("--skills-cli is required for the installs-alone case (tools/pack-skills-cli.mjs)")
+    # `cli` is the packed Skills CLI COMMAND (a list), not the directory: install_test does `[*cli, "add", ...]`.
     r.install_test.test_module(
         "ma-atlassian",
         str(REPO),
         r.tree,
-        r.skills_cli,
+        r.install_test.skills_cli(r.skills_cli),
         r.work / "install-alone",
         r.log,
     )
