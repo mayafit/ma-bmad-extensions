@@ -174,7 +174,7 @@ def c_real_tree_has_no_escapes(v) -> None:
 # see the other repository (the ma-agents gates run air-gapped), so each side pins the SAME
 # SHA-256 of the LF-normalised file. A change landed in one copy only turns that side red, and
 # updating the pin forces the author to touch both. Both repos checked in at Story 39.6.
-VALIDATOR_SHA256 = "c0f06a82324973f49090e883281a59e67dcddd53021618a68edce830cfae04ca"
+VALIDATOR_SHA256 = "5f216835d518518d3aa1e2dca33bef7e814fa587d3391fbc3beca4f33702a3e7"
 
 
 def c_copies_pinned(v) -> None:
