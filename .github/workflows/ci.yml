@@ -55,6 +55,9 @@ jobs:
       - name: Contract validator (FR303)
         run: uv run --no-cache tools/validate_customize.py --skills-root skills --tree "$BMAD_TREE" --render
 
+      - name: Contract validator fence exemption, every mutant red (FR303; Story 39.6)
+        run: uv run --no-cache tools/test_validate_customize.py --mutants
+
       - name: Skill-guidance lint (uv run --no-cache)
         run: uv run --no-cache tools/lint_uv_guidance.py
 

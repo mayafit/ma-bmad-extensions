@@ -1,4 +1,3 @@
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 # Modern C++ Idioms Examples
 
 ## C++17: Structured Bindings and std::optional
