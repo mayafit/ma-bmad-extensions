@@ -24,7 +24,6 @@ Execute each of these steps in order (`_None._` means skip):
 
 Activation is complete after all activation steps have run.
 
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 Coding standards for modern C# (C# 10+) across .NET 6 through .NET 8+. This skill covers language-level patterns. Framework-specific patterns (ASP.NET Core middleware, EF Core, Blazor) belong in future skills.
 
 ## 1. Naming Conventions
@@ -87,7 +86,7 @@ public class OrderService(IOrderRepository repository, ILogger<OrderService> log
 {
     public async Task<Order?> GetAsync(int id, CancellationToken ct)
     {
-        logger.LogInformation("Getting order {{ '{' }}Id}", id);
+        logger.LogInformation("Getting order {Id}", id);
         return await repository.FindAsync(id, ct);
     }
 }
@@ -129,7 +128,7 @@ string Describe(object obj) => obj switch
 {
     int n when n > 0 => "positive integer",
     int n            => "non-positive integer",
-    string s         => $"string: {{ '{' }}s}",
+    string s         => $"string: {s}",
     null             => "null",
     _                => "other"
 };
@@ -242,7 +241,7 @@ public record Result<T>(T? Value, string? Error)
 // Exception hierarchy
 public class AppException(string message) : Exception(message);
 public class NotFoundException(string entity, object id)
-    : AppException($"{{ '{' }}entity} with id '{{ '{' }}id}' was not found.");
+    : AppException($"{entity} with id '{id}' was not found.");
 ```
 
 ## 8. Dependency Injection

@@ -1,4 +1,3 @@
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 # C# Logging Examples
 
 ## Structured Logging with Serilog
@@ -15,7 +14,7 @@ public class DataService
     {
         try
         {
-            _logger.Information("Algorithm iteration started. Data points: {{ '{' }}Count}. Placement: {{ '{' }}Placement}", 
+            _logger.Information("Algorithm iteration started. Data points: {Count}. Placement: {Placement}", 
                 data.Length, "DataService.cs:45");
 
             // Realtime/Algorithmic specific logging
@@ -23,12 +22,12 @@ public class DataService
             RunComplexMath(data);
             var duration = (DateTime.UtcNow - startTime).TotalMilliseconds;
 
-            _logger.Information("Iteration complete. Latency: {{ '{' }}Latency}ms", duration);
+            _logger.Information("Iteration complete. Latency: {Latency}ms", duration);
         }
         catch (Exception ex)
         {
             // Mandatory Exception Logging
-            _logger.Error(ex, "Algorithm execution failed at {{ '{' }}Placement}. Container: {{ '{' }}ContainerId}", 
+            _logger.Error(ex, "Algorithm execution failed at {Placement}. Container: {ContainerId}", 
                 "DataService.cs:55", Environment.GetEnvironmentVariable("HOSTNAME"));
         }
     }
@@ -45,6 +44,6 @@ builder.Logging.AddJsonConsole(options => {
 });
 
 // Usage
-_logger.LogError(exception, "Request failed at {{ '{' }}Placement}. TraceId: {{ '{' }}TraceId}", 
+_logger.LogError(exception, "Request failed at {Placement}. TraceId: {TraceId}", 
     "OrderController.cs:120", HttpContext.TraceIdentifier);
 ```

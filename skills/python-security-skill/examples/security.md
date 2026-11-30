@@ -1,4 +1,3 @@
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 # Python Security Examples
 
 ### 1. Secure Subprocess (Avoiding Injection)
@@ -6,7 +5,7 @@
 ```python
 import os
 def delete_file(filename):
-    os.system(f"rm -rf {{ '{' }}filename}") # VULNERABLE to injection
+    os.system(f"rm -rf {filename}") # VULNERABLE to injection
 ```
 
 **Secure:**
@@ -35,7 +34,7 @@ def load_user(data):
 ### 3. Preventing SQL Injection
 **Dangerous:**
 ```python
-cursor.execute(f"SELECT * FROM users WHERE id = '{{ '{' }}user_id}'")
+cursor.execute(f"SELECT * FROM users WHERE id = '{user_id}'")
 ```
 
 **Secure:**

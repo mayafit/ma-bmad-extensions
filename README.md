@@ -27,6 +27,7 @@ CI (`.github/workflows/ci.yml`) runs these against BMAD-METHOD at the pinned com
 git init <tree> && git -C <tree> fetch --depth 1 https://github.com/bmad-code-org/BMAD-METHOD.git <BMAD_CORE> && git -C <tree> checkout FETCH_HEAD
 uv run --no-cache <tree>/skills/bmad/scripts/validate_manifests.py --project-root .
 uv run --no-cache tools/validate_customize.py --skills-root skills --tree <tree> --render
+uv run --no-cache tools/test_validate_customize.py --mutants
 uv run --no-cache tools/lint_uv_guidance.py
 uv run --no-cache tools/check_assignment.py --complete
 uv run --no-cache tools/check_names.py

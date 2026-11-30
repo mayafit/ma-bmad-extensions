@@ -1,4 +1,3 @@
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 # Python Logging Examples
 
 ## Structured Logging with `structlog`
@@ -44,7 +43,7 @@ class JsonFormatter(logging.Formatter):
             "datetime": datetime.utcnow().isoformat(),
             "severity": record.levelname,
             "message": record.getMessage(),
-            "placement": f"{{ '{' }}record.filename}:{{ '{' }}record.lineno}",
+            "placement": f"{record.filename}:{record.lineno}",
             "process_name": record.processName,
             "trace_id": getattr(record, 'trace_id', 'none')
         }

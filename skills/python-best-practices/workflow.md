@@ -24,7 +24,6 @@ Execute each of these steps in order (`_None._` means skip):
 
 Activation is complete after all activation steps have run.
 
-{# Maintainers: BMAD v7 renders this file as a Jinja template and this comment is dropped from the output. The sequence {{ '{' }} renders as one literal brace; it marks a brace that belongs to a code sample, so the ma-agents contract validator does not read it as a BMad placeholder. #}
 Coding standards for modern Python (3.10+). This skill covers language-level patterns, type hinting, async conventions, and packaging. For security and dependency hardening, see the cross-referenced skills at the end of this document.
 
 ---
@@ -141,11 +140,11 @@ Use `match/case` to replace complex `if/elif` chains on structured data.
 def handle_event(event: dict) -> str:
     match event:
         case {"type": "click", "button": button}:
-            return f"Clicked {{ '{' }}button}"
+            return f"Clicked {button}"
         case {"type": "keypress", "key": key} if key.isalpha():
-            return f"Key pressed: {{ '{' }}key}"
+            return f"Key pressed: {key}"
         case {"type": "resize", "width": w, "height": h}:
-            return f"Resized to {{ '{' }}w}x{h}"
+            return f"Resized to {w}x{h}"
         case _:
             return "Unknown event"
 ```
@@ -169,10 +168,10 @@ try:
     await gather_tasks()
 except* ValueError as eg:
     for exc in eg.exceptions:
-        print(f"Validation error: {{ '{' }}exc}")
+        print(f"Validation error: {exc}")
 except* IOError as eg:
     for exc in eg.exceptions:
-        print(f"IO error: {{ '{' }}exc}")
+        print(f"IO error: {exc}")
 ```
 
 ### 4.3 F-String Improvements (3.12)
@@ -252,7 +251,7 @@ class Color(StrEnum):
     BLUE = "blue"
 
 assert Color.RED == "red"          # True — no .value needed
-print(f"Color: {{ '{' }}Color.GREEN}")     # "Color: green"
+print(f"Color: {Color.GREEN}")     # "Color: green"
 ```
 
 **`tomllib` (3.11+ standard library):** Read TOML files without third-party dependencies; write via `tomli_w` or `tomllib` write support in 3.13+.
