@@ -1,14 +1,11 @@
 [skill]
 bmod = "bmod-ma-atlassian"
 source = "github:mayafit/ma-bmad-extensions/skills"
-# Installed by setup to `_bmad/ma-atlassian/scripts/` too. The workflow runs bind.py from `{skill-root}/scripts/`;
-# the Confluence engine (publish engine, page tree, collision check; `node`, no npm dependency) runs from
-# `{project-root}/_bmad/ma-atlassian/scripts/`, where the bound upstream skills and the two Confluence members find it.
-# migrate_binding.js is the script `bmod-ma-atlassian/migration-1.toml` calls (run with `node`).
+# Installed by setup to `_bmad/ma-atlassian/scripts/` too. The workflow runs bind.py from `{skill-root}/scripts/`.
+# migrate_binding.js is the script `bmod-ma-atlassian/migration-1.toml` calls (run with `node`); it makes no
+# network call. The module ships no Confluence or Jira client (Decision P5-12.1): publishing and reading are the
+# agent driving an Atlassian MCP server's tools, as the bound texts and the two Confluence members instruct.
 scripts = [
   "scripts/bind.py",
   "scripts/migrate_binding.js",
-  "scripts/confluence_publish.cjs",
-  "scripts/confluence_page_tree.cjs",
-  "scripts/confluence_collision_check.cjs",
 ]
