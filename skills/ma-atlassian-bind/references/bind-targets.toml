@@ -27,9 +27,7 @@ file = "ticketing-store-config.toml"
 starter = "config/jira-onprem-ticketing.toml"
 
 [store.answers]
-"tickets.site" = "jira_site"
 "tickets.key" = "jira_project_key"
-"tickets.mcp_server" = "jira_mcp_server"
 
 [vars]
 confluence_access = "Reach Confluence through the MCP server that the user's ma-atlassian answer confluence_mcp_server names (`uv run --no-cache {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key modules.ma-atlassian.confluence_mcp_server`), or through the Confluence REST API with the host's ambient credentials when that answer is empty."
