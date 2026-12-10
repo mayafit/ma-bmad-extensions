@@ -478,14 +478,11 @@ def c_no_jira_store(r: Runner) -> None:
     tools -- writes no store file, and no file under `_bmad/custom/` holds a Jira URL, a `rest/api/` path or a
     credential variable name; status reports the absent store file as a normal state; `unbind` still removes the
     store keys an earlier `bind --jira-store` wrote, with or without the flag."""
-    # The bound texts of [text]/[vars] are Story 40.3's (and the Confluence engine's 40.2's): until they are
-    # rewritten, a hit inside the expansion of one of these texts, in a skill file whose slot carries it, is exempt.
-    # Each exemption names the token it covers; a hit anywhere else fails.
+    # The bound texts of [text]/[vars] are Story 40.3's: until it rewrites them, a hit inside the expansion of one
+    # of these texts, in a skill file whose slot carries it, is exempt. Each exemption names the token it covers;
+    # a hit anywhere else fails. (Story 40.2 removed the publish engine and its token from the publish texts.)
     exempt_texts = {
         "jira_maps": "names the Jira site: {jira_site} (40.3)",
-        "publish_planning": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
-        "publish_board": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
-        "publish_store": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
     }
     banned = (
         ("a Jira URL", re.compile(re.escape(ANSWERS["jira_site"]) + r"|https?://[^\s\"'<>`]*jira[^\s\"'<>`]*", re.I)),
