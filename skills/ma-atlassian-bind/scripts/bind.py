@@ -19,18 +19,23 @@ bind    For every slot (skill, table, key) of the table whose skill is installed
           - Bind validates its own output on every target, with or without a `workflow.md`: the new text must
             parse and keep every other value, and after the write `resolve_customization.py` (the project's
             `_bmad/scripts/`) must return each written value; otherwise the file is restored and reported.
-          - Then the store starter goes into `_bmad/custom/ticketing-store-config.toml`, key by key, only keys
-            the file does not yet define, the same marker pairs around each.
+          - Then, only with `--jira-store`, the store starter goes into `_bmad/custom/ticketing-store-config.toml`,
+            key by key, only keys the file does not yet define, the same marker pairs around each. Without
+            `--jira-store` no store file is written, and bmad-agent-po keeps the ticket store BMAD configures
+            by default (Decision P5-12.3). The flag is opt-in: the agent passes it only when it has Atlassian
+            MCP tools available; nothing here probes for them.
         Idempotent; every byte outside its own lines is kept, line endings included.
-unbind  Removes every marker pair (and every `# ma-atlassian:created` header left empty) from `_bmad/custom/*.toml`;
-        a bind then unbind restores each file byte for byte, and a file bind created is deleted.
+unbind  Removes every marker pair (and every `# ma-atlassian:created` header left empty) from `_bmad/custom/*.toml`,
+        the store file included, with or without `--jira-store`; a bind then unbind restores each file byte for
+        byte, and a file bind created is deleted.
 status  The two destinations, every empty required answer ("unbound: missing answer <key>"), and per slot:
         bound / outdated / unbound / collision / slot missing / not installed / refused; then the store file.
+        An absent store file is a normal state (BMAD's default ticket store in use), not an unbound item.
 
 Module answers are read only through `_bmad/scripts/resolve_config.py` (`modules.ma-atlassian.*`).
 
 Usage (from `{skill-root}/scripts/bind.py`):
-  uv run --no-cache bind.py {bind|unbind|status} --project-root DIR [--skills-root DIR] [--starter FILE] [--targets FILE]
+  uv run --no-cache bind.py {bind|unbind|status} --project-root DIR [--jira-store] [--skills-root DIR] [--starter FILE] [--targets FILE]
 Exit: 0 done; 1 a target was left unbound by a collision, an unparsable file, refused markers, a failed
 validation or a missing starter (unbind: a refused file); 2 a prerequisite is missing (no BMad setup, uv,
 table, or an empty required answer for bind).
@@ -77,6 +82,10 @@ class Refused(RuntimeError):
 
 class DataError(Prerequisite):
     pass
+
+
+class _NoStore(Exception):
+    """status: the project has no store file (BMAD's default ticket store), a normal state."""
 
 
 # ------------------------------------------------------------------ text model (byte-preserving)
@@ -645,6 +654,7 @@ class Context:
     starter: Path
     table: Table
     uv: str
+    jira_store: bool = False
 
     @property
     def custom(self) -> Path:
@@ -824,25 +834,31 @@ def cmd_bind(ctx: Context, out) -> int:
             counts["collision"] += 1
             problems += 1
     store_path = ctx.custom / ctx.table.store_file
-    try:
-        wants = starter_wants(ctx, answers)
-        text = read_text(store_path)
-        plan = plan_bind(text, wants, [], store=True)
-        if plan.changed:
-            write_text(store_path, plan.text)
-        acts = plan.actions
-        written = [p for p, a in acts.items() if a == "written"]
-        updated = [p for p, a in acts.items() if a == "updated"]
-        kept = [p for p, a in acts.items() if a == "kept"]
-        line = f"{ctx.table.store_file}: {len(written)} key(s) written, {len(updated)} updated, " \
-               f"{sum(1 for a in acts.values() if a == 'unchanged')} unchanged, {len(kept)} kept (user value)"
-        out(line + (f": {', '.join(kept)}" if kept else ""))
-    except FileNotFoundError as error:
-        out(f"{ctx.table.store_file}: starter missing ({error}); the store file is not written")
-        problems += 1
-    except Refused as error:
-        out(f"{ctx.table.store_file}: refused ({error})")
-        problems += 1
+    if not ctx.jira_store:
+        if store_path.exists():
+            out(f"{ctx.table.store_file}: not written (no --jira-store); the existing file is left as it is (unbind removes the keys bind wrote)")
+        else:
+            out(f"{ctx.table.store_file}: not written (no --jira-store); bmad-agent-po uses the ticket store BMAD configures by default")
+    else:
+        try:
+            wants = starter_wants(ctx, answers)
+            text = read_text(store_path)
+            plan = plan_bind(text, wants, [], store=True)
+            if plan.changed:
+                write_text(store_path, plan.text)
+            acts = plan.actions
+            written = [p for p, a in acts.items() if a == "written"]
+            updated = [p for p, a in acts.items() if a == "updated"]
+            kept = [p for p, a in acts.items() if a == "kept"]
+            line = f"{ctx.table.store_file}: {len(written)} key(s) written, {len(updated)} updated, " \
+                   f"{sum(1 for a in acts.values() if a == 'unchanged')} unchanged, {len(kept)} kept (user value)"
+            out(line + (f": {', '.join(kept)}" if kept else ""))
+        except FileNotFoundError as error:
+            out(f"{ctx.table.store_file}: starter missing ({error}); the store file is not written")
+            problems += 1
+        except Refused as error:
+            out(f"{ctx.table.store_file}: refused ({error})")
+            problems += 1
     out(f"bind: {counts['bound']} slot(s) bound, {counts['collision']} target(s) with a collision, "
         f"{counts['missing']} slot(s) missing, {counts['absent']} slot(s) not installed, {counts['refused']} target(s) refused")
     return 1 if problems else 0
@@ -925,8 +941,10 @@ def cmd_status(ctx: Context, out) -> int:
             out(f"{skill} [{slot.table}] {slot.key}: {state}  -- {slot.role}")
     store_path = ctx.custom / ctx.table.store_file
     try:
-        wants = starter_wants(ctx, answers)
         text = read_text(store_path)
+        if text is None:
+            raise _NoStore
+        wants = starter_wants(ctx, answers)
         data = parse(text, ctx.table.store_file)
         pairs = find_pairs(scan(split_lines(text or "")))
         ours = [w for w in wants if w.path in pairs]
@@ -943,6 +961,8 @@ def cmd_status(ctx: Context, out) -> int:
         if text is not None and data.get("tickets", {}).get("store") != "jira-onprem":
             store_line += f"; [tickets] store is {data.get('tickets', {}).get('store')!r}, not 'jira-onprem'"
         out(store_line)
+    except _NoStore:
+        out(f"{ctx.table.store_file}: not written (BMAD's default ticket store in use; bind writes it only with --jira-store)")
     except FileNotFoundError as error:
         out(f"{ctx.table.store_file}: starter missing ({error})")
         unbound += 1
@@ -970,6 +990,9 @@ def main(argv: list[str] | None = None, out=print) -> int:
     parser.add_argument("--skills-root", type=Path, help="folder of the installed skills (default: this skill's parent)")
     parser.add_argument("--starter", type=Path, help="store starter (default: the skill's config/jira-onprem-ticketing.toml)")
     parser.add_argument("--targets", type=Path, help="bind target table (default: the skill's references/bind-targets.toml)")
+    parser.add_argument("--jira-store", action="store_true",
+                        help="bind only: also write the Jira store file; pass it only when Atlassian MCP tools are available "
+                             "(unbind and status ignore it)")
     args = parser.parse_args(argv)
     try:
         project = args.project_root.resolve()
@@ -985,7 +1008,7 @@ def main(argv: list[str] | None = None, out=print) -> int:
         uv = shutil.which("uv")
         if not uv:
             raise Prerequisite("uv not found on PATH (bind runs BMad's resolve_config.py and resolve_customization.py with it)")
-        ctx = Context(project, skills_root, starter, table, uv)
+        ctx = Context(project, skills_root, starter, table, uv, args.jira_store)
         return {"bind": cmd_bind, "unbind": cmd_unbind, "status": cmd_status}[args.command](ctx, out)
     except Prerequisite as error:
         out(f"prerequisite: {error}")

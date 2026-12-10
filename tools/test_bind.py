@@ -35,6 +35,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -157,10 +158,13 @@ class Runner:
     def __init__(self, world: World, module) -> None:
         self.w, self.b = world, module
 
-    def call(self, command: str, project: Path, skills: Path | None = None, starter: Path | None = None) -> tuple[int, list[str]]:
+    def call(self, command: str, project: Path, skills: Path | None = None, starter: Path | None = None,
+             jira_store: bool = True) -> tuple[int, list[str]]:
+        """`jira_store` passes `--jira-store` (Story 40.1): the cases written before it bind the Jira store."""
         lines: list[str] = []
         code = self.b.main([command, "--project-root", str(project), "--skills-root", str(skills or self.w.skills),
-                            "--targets", str(TARGETS), "--starter", str(starter or self.w.starter)], out=lines.append)
+                            "--targets", str(TARGETS), "--starter", str(starter or self.w.starter)]
+                           + (["--jira-store"] if jira_store else []), out=lines.append)
         return code, lines
 
 
@@ -211,16 +215,17 @@ def c_fresh(r: Runner) -> None:
         assert text.count("# ma-atlassian:end") == text.count("# ma-atlassian:start ")
     store = custom(p, "ticketing-store-config.toml")
     data = tomllib.loads(store.read_text(encoding="utf-8"))
-    assert data["tickets"]["store"] == "jira-onprem" and data["tickets"]["site"] == ANSWERS["jira_site"]
-    assert data["tickets"]["key"] == ANSWERS["jira_project_key"] and data["tickets"]["mcp_server"] == ANSWERS["jira_mcp_server"]
+    # Story 40.1 AC3 (P5-12.4): `site` and `mcp_server` are gone; `key` is the one key bind fills
+    assert data["tickets"]["store"] == "jira-onprem" and data["tickets"]["key"] == ANSWERS["jira_project_key"]
+    assert "site" not in data["tickets"] and "mcp_server" not in data["tickets"], data["tickets"].keys()
     starter = tomllib.loads(r.w.starter.read_text(encoding="utf-8"))
     for path, value in r.b.leaves(starter):
-        if path not in ("tickets.site", "tickets.key", "tickets.mcp_server"):
+        if path != "tickets.key":
             assert r.b.lookup(data, path) == (True, value), path
     rs = run([uv(), "run", "--no-cache", str(r.w.skills / "bmad-agent-po" / "scripts" / "read_store.py"),
-              "--project-root", str(p), "-k", "tickets.store", "-k", "tickets.site", "-k", "verbs.write"])
+              "--project-root", str(p), "-k", "tickets.store", "-k", "tickets.key", "-k", "verbs.write"])
     got = json.loads(rs.stdout)
-    assert rs.returncode == 0 and got["tickets.store"] == "jira-onprem" and got["tickets.site"] == ANSWERS["jira_site"], rs.stdout + rs.stderr
+    assert rs.returncode == 0 and got["tickets.store"] == "jira-onprem" and got["tickets.key"] == ANSWERS["jira_project_key"], rs.stdout + rs.stderr
     # the six targets without workflow.md: present, bound, and the resolver returns our value
     for skill in NO_WORKFLOW:
         assert not (r.w.skills / skill / "workflow.md").exists(), f"{skill} has a workflow.md at the pin"
@@ -468,6 +473,62 @@ def c_cli(r: Runner) -> None:
     assert result.returncode == 2 and "prerequisite:" in result.stdout, result.stdout
 
 
+def c_no_jira_store(r: Runner) -> None:
+    """Story 40.1 AC4/AC5 (Decision P5-12.3): `bind` without `--jira-store` -- what the agent runs with no Atlassian MCP
+    tools -- writes no store file, and no file under `_bmad/custom/` holds a Jira URL, a `rest/api/` path or a
+    credential variable name; status reports the absent store file as a normal state; `unbind` still removes the
+    store keys an earlier `bind --jira-store` wrote, with or without the flag."""
+    # The bound texts of [text]/[vars] are Story 40.3's (and the Confluence engine's 40.2's): until they are
+    # rewritten, a hit inside the expansion of one of these texts, in a skill file whose slot carries it, is exempt.
+    # Each exemption names the token it covers; a hit anywhere else fails.
+    exempt_texts = {
+        "jira_maps": "names the Jira site: {jira_site} (40.3)",
+        "publish_planning": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
+        "publish_board": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
+        "publish_store": "the publish engine's CONFLUENCE_PERSONAL_TOKEN (40.2/40.3)",
+    }
+    banned = (
+        ("a Jira URL", re.compile(re.escape(ANSWERS["jira_site"]) + r"|https?://[^\s\"'<>`]*jira[^\s\"'<>`]*", re.I)),
+        ("a rest/api/ path", re.compile(r"rest/api/", re.I)),
+        ("a credential variable name", re.compile(r"\b[A-Z][A-Z0-9]*_(?:PERSONAL_)?(?:TOKEN|PAT|PASSWORD|SECRET)\b")),
+    )
+    p = r.w.project()
+    code, out = r.call("bind", p, jira_store=False)
+    assert code == 0, out
+    assert len(slot_lines(out, "written")) == 16, out
+    assert not custom(p, "ticketing-store-config.toml").exists(), "bind without --jira-store wrote the store file"
+    assert any(l.startswith("ticketing-store-config.toml: not written (no --jira-store)") for l in out), out
+    # the exempt expansions come from the shipped bind.py and table, never from the code under test
+    shipped = load(SCRIPT)
+    table = shipped.load_table(TARGETS)
+    values = shipped.derived(ANSWERS)
+    expansions = {name: shipped.expand(table.texts[name], table, values) for name in exempt_texts}
+    carriers = {name: {f"{s['skill']}.toml" for s in table_slots() if name in ([s["text"]] if isinstance(s["text"], str) else s["text"])}
+                for name in exempt_texts}
+    hits = []
+    for path in sorted(custom(p, "").rglob("*")):
+        if not path.is_file():
+            continue
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for what, pattern in banned:
+                for match in pattern.finditer(line):
+                    if any(match.group(0) in expansions[n] and path.name in carriers[n] for n in exempt_texts):
+                        continue
+                    hits.append(f"{path.name} line {number}: {what}: {match.group(0)}")
+    assert not hits, hits
+    code, out = r.call("status", p, jira_store=False)
+    assert code == 0, out
+    assert "ticketing-store-config.toml: not written (BMAD's default ticket store in use; bind writes it only with --jira-store)" in out, out
+    assert out[-1] == "status: bound", out
+    for flag in (False, True):
+        q = r.w.project()
+        assert r.call("bind", q)[0] == 0 and custom(q, "ticketing-store-config.toml").exists()
+        code, out = r.call("bind", q, jira_store=False)
+        assert code == 0 and any(l.startswith("ticketing-store-config.toml: not written (no --jira-store); the existing file is left") for l in out), out
+        code, out = r.call("unbind", q, jira_store=flag)
+        assert code == 0 and not custom(q, "ticketing-store-config.toml").exists(), (flag, out)
+
+
 CASES = {
     "fresh": (c_fresh, "fresh bind: 16 slots, every starter key, read_store.py, the six targets without workflow.md through the resolver"),
     "idempotent": (c_idempotent, "re-bind writes nothing (bytes and mtime unchanged)"),
@@ -483,6 +544,7 @@ CASES = {
     "render": (c_render, "render_skill.py exits 0 on the five bound targets that have a workflow.md"),
     "validator": (c_validator, "bind's output passes tools/validate_customize.py (36.4 contract)"),
     "cli": (c_cli, "command line: uv run --no-cache bind.py --help / bind / status; exit 2 without _bmad"),
+    "no-jira-store": (c_no_jira_store, "bind without --jira-store: no store file, no Jira URL / rest/api/ / credential name under _bmad/custom/; status normal; unbind removes store keys"),
 }
 
 # (name, old, new, the case that must fail)
