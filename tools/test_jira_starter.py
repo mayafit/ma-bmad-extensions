@@ -57,6 +57,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
 import test_jira_verbs  # noqa: E402  (the REST and credential fences, and the verb record's tool table)
 
 SKILL = REPO / "skills" / "ma-atlassian-bind"
@@ -64,6 +65,11 @@ STARTER = SKILL / "config" / "jira-onprem-ticketing.toml"
 REFERENCE = SKILL / "references" / "jira-onprem-verbs.md"
 TARGETS = SKILL / "references" / "bind-targets.toml"
 BASE_COMMIT = "8c7dbad"
+# BMad types of the pinned tickets.py that [tickets.types] may leave unmapped for now, each with the story that maps
+# it. BMAD v7.2.0 adds the container type `program`; Decision P5-13.5 makes that key a separate story (40.7) and
+# keeps the 40.1 maps (frozen above) until then. An entry that the starter maps, or that tickets.py no longer has,
+# is a finding: the exemption expires with the delta it covers.
+DEFERRED_TYPES = {"program": "Story 40.7 (Decision P5-13.5): the `program` key of [tickets.types] at BMAD v7.2.0"}
 STARTER_PATH = "skills/ma-atlassian-bind/config/jira-onprem-ticketing.toml"
 
 TOP = {"description", "tickets", "verbs"}
@@ -166,7 +172,7 @@ def tickets_vocabulary(tree: Path | None) -> tuple[tuple[str, ...], tuple[str, .
     """STATES and the leaf and container types of the pinned tickets.py (read, not imported); the F29 sets without a tree."""
     if tree is None:
         return tuple(F29_STATUS), tuple(F29_TYPES), "F29 (no --tree)"
-    path = tree / "skills" / "bmad-agent-po" / "scripts" / "tickets.py"
+    path = bmad_tree.method_script(tree, "tickets.py")  # the bmod-method record at v7.2.0
     values: dict[str, tuple[str, ...]] = {}
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
@@ -260,8 +266,15 @@ def check_maps(text: str, data: dict, tree: Path | None, log) -> list[str]:
         if not (isinstance(status_map.get(state), str) and status_map.get(state)):
             findings.append(f"maps rule: BMad state {state!r} ({source}) has no Jira status in [tickets.status]")
     for kind in types:
-        if kind not in type_map:
+        if kind not in type_map and kind not in DEFERRED_TYPES:
             findings.append(f"maps rule: BMad type {kind!r} ({source}) has no Jira work type in [tickets.types]")
+    for kind, why in DEFERRED_TYPES.items():
+        if kind in type_map:
+            findings.append(f"maps rule: BMad type {kind!r} is mapped now; remove its DEFERRED_TYPES exemption ({why})")
+        elif tree is not None and kind not in types:
+            findings.append(f"maps rule: {source} has no type {kind!r}; remove its DEFERRED_TYPES exemption ({why})")
+        elif tree is not None:
+            log(f"  maps: BMad type {kind!r} left unmapped, deferred to {why}")
     verbs = data.get("verbs") if isinstance(data.get("verbs"), dict) else {}
     for verb in ("write", "query"):
         if "Won't Do" not in str(verbs.get(verb, "")):
@@ -330,8 +343,10 @@ def scratch_project(tree: Path, starter_text: str) -> Path:
     (root / "_bmad" / "custom").mkdir(parents=True)
     (root / "_bmad" / "scripts").mkdir()
     (root / "_bmad-output" / "backlog").mkdir(parents=True)
-    shutil.copytree(tree / "skills" / "bmad-agent-po", root / ".claude" / "skills" / "bmad-agent-po")
-    shutil.copy(tree / "skills" / "bmad" / "scripts" / "config_utils.py", root / "_bmad" / "scripts" / "config_utils.py")
+    shutil.copytree(bmad_tree.skill_dir(tree, "bmad-agent-po"), root / ".claude" / "skills" / "bmad-agent-po")
+    shutil.copy(bmad_tree.bmad_script(tree, "config_utils.py"), root / "_bmad" / "scripts" / "config_utils.py")
+    # tickets.py (with its sibling frontmatter.py) installs from the bmod-method record into _bmad/method/scripts/
+    shutil.copytree(bmad_tree.method_script(tree, "tickets.py").parent, root / "_bmad" / "method" / "scripts")
     (root / "_bmad" / "config.toml").write_text('[core]\noutput_folder = "_bmad-output"\n', encoding="utf-8")
     starter_text = re.sub(r'^key = ""', 'key = "MOCK"', starter_text, count=1, flags=re.M)
     (root / "_bmad" / "custom" / "ticketing-store-config.toml").write_text(starter_text, encoding="utf-8")
@@ -374,7 +389,7 @@ def check_upstream(tree: Path, starter_text: str, uv: str, log) -> list[str]:
             findings.append(f"read_store: --starters exit {r.returncode}, lists {sorted(starters or {})}")
         else:
             log(f"  read_store.py --starters -> {sorted(starters)} (no jira-onprem: bind writes the whole file)")
-        tp = [uv, "run", "--no-cache", str(scripts / "tickets.py"), "--project-root", str(root), "next", "backlog"]
+        tp = [uv, "run", "--no-cache", str(root / "_bmad" / "method" / "scripts" / "tickets.py"), "--project-root", str(root), "next", "backlog"]
         r = run(tp, root)
         if r.returncode != 2 or "--synced" not in r.stdout + r.stderr or "jira-onprem" not in r.stdout + r.stderr:
             findings.append(f"tickets.py next backlog: exit {r.returncode}, {(r.stdout + r.stderr).strip()[:200]!r}; expected 2 asking for --synced")
@@ -432,6 +447,7 @@ def mutants(text: str) -> list[tuple[str, str, str, str, str | None]]:
         ("m12 no-MCP branch only in a TOML comment", no_branch, "",
          "access rule", None),  # paired with the comment below in run_mutants
         ("m13 no-MCP branch reads 'otherwise continue'", no_branch, "- With no Atlassian MCP tools available: otherwise continue.\n", "access rule", None),
+        ("m14 a deferred type mapped: its exemption expires", 'epic = "Epic"', 'epic = "Epic"\nprogram = "Program"', "DEFERRED_TYPES exemption", None),
     ]
 
 
@@ -483,8 +499,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"prerequisite missing: {path}", file=sys.stderr)
             return 2
     tree = args.tree.resolve() if args.tree else None
-    if tree is not None and not (tree / "skills" / "bmad-agent-po" / "scripts" / "read_store.py").is_file():
-        print(f"prerequisite missing: {tree} holds no skills/bmad-agent-po (not a BMAD v7 tree)", file=sys.stderr)
+    if tree is not None and not bmad_tree.has_file(tree, "bmad-agent-po", "scripts", "read_store.py"):
+        print(f"prerequisite missing: {tree} holds no skills/method/bmad-agent-po (not a BMAD v7.2.0 tree)", file=sys.stderr)
         return 2
     uv = shutil.which("uv")
     if tree is not None and not uv:

@@ -13,7 +13,9 @@ permissions:
 
 env:
   # bmadRef.core of ma-agents 4.x: the one BMAD-METHOD commit these modules are built and tested against.
-  BMAD_CORE: e734d3ac3c0f4ea31cc2c2bbbe79e86e54f2cae6
+  # BMAD v7.2.0 (Decision P5-13.1). The commit is pinned, not the tag: a tag can move. The tree is grouped,
+  # skills/<module>/<skill>/; tools/bmad_tree.py reads it.
+  BMAD_CORE: c978bf8542c3f13f734dc70356266d40514c3a94
   # bmadRef.skillsCli: the npm `skills` version the installer bundles.
   SKILLS_CLI: 1.7.6
   UV_VERSION: 0.13.8
@@ -47,16 +49,20 @@ jobs:
           git -C "$BMAD_TREE" fetch -q --depth 1 origin "$BMAD_CORE"
           git -C "$BMAD_TREE" checkout -q FETCH_HEAD
           test "$(git -C "$BMAD_TREE" rev-parse HEAD)" = "$BMAD_CORE"
+          echo "BMAD core: $(git -C "$BMAD_TREE" rev-parse HEAD)"
           echo "BMAD_TREE=$BMAD_TREE" >> "$GITHUB_ENV"
 
       - name: Upstream validate_manifests.py
-        run: uv run --no-cache "$BMAD_TREE/skills/bmad/scripts/validate_manifests.py" --project-root .
+        run: uv run --no-cache "$BMAD_TREE/skills/core-tools/bmad/scripts/validate_manifests.py" --project-root .
 
       - name: Contract validator (FR303)
         run: uv run --no-cache tools/validate_customize.py --skills-root skills --tree "$BMAD_TREE" --render
 
       - name: Contract validator fence exemption, every mutant red (FR303; Story 39.6)
         run: uv run --no-cache tools/test_validate_customize.py --mutants
+
+      - name: BMAD v7.2.0 re-pin - the pin, no pre-GA SHA, no flat upstream path, the nine-slot bind table, the texts unchanged; every mutant red (FR280, FR290, FR303; Story 40.6, Decision P5-13)
+        run: uv run --no-cache tools/test_pin.py --mutants
 
       - name: Skill-guidance lint (uv run --no-cache)
         run: uv run --no-cache tools/lint_uv_guidance.py
@@ -157,6 +163,7 @@ jobs:
           git -C "$BMAD_TREE" fetch -q --depth 1 origin "$BMAD_CORE"
           git -C "$BMAD_TREE" checkout -q FETCH_HEAD
           test "$(git -C "$BMAD_TREE" rev-parse HEAD)" = "$BMAD_CORE"
+          echo "BMAD core: $(git -C "$BMAD_TREE" rev-parse HEAD)"
           echo "BMAD_TREE=$BMAD_TREE" >> "$GITHUB_ENV"
 
       - name: Fetch the wheelhouse builder of ma-agents at the pinned commit

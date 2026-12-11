@@ -46,6 +46,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+
 SCRIPT = REPO / "skills" / "ma-atlassian-bind" / "scripts" / "migrate_binding.js"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan", "ma-atlassian-confluence-record-root-page")
@@ -170,19 +173,28 @@ class World:
         self.counter = 0
 
     def build(self) -> None:
-        tree_skills = self.tree / "skills"
         names: list[str] = []
         for record in CORE_RECORDS:
-            data = tomllib.loads((tree_skills / record / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+            data = tomllib.loads((bmad_tree.skill_dir(self.tree, record) / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
             names += [record, *data["skills"]]
         self.skills.mkdir(parents=True)
-        for name in names:
-            source = tree_skills / name
-            if not source.is_dir():
-                source = next(tree_skills.rglob(f"{name}/SKILL.md")).parent
-            shutil.copytree(source, self.skills / name)
-        result = run([tool("uv"), "run", "--no-cache", str(self.skills / "bmad" / "scripts" / "setup.py"), "--project-root",
-                      str(self.base), "--skill", str(self.skills / "bmad"), "--root", str(self.skills)])
+        for name in names:  # skills/<module>/<name>/ upstream; side by side in the installed folder
+            shutil.copytree(bmad_tree.skill_dir(self.tree, name), self.skills / name)
+        setup = [tool("uv"), "run", "--no-cache", str(self.skills / "bmad" / "scripts" / "setup.py"), "--project-root",
+                 str(self.base), "--skill", str(self.skills / "bmad"), "--root", str(self.skills)]
+        # BMAD v7.2.0 setup refuses to run with a core question pending (e.g. core-tools.design_system): answer
+        # every core question with its default, as install_test.py does
+        listed = run(setup + ["--list-config-questions"])
+        if listed.returncode != 0:
+            raise Prerequisite(f"setup.py --list-config-questions exited {listed.returncode}: {listed.stderr or listed.stdout}")
+        tables: dict[str, dict] = {}
+        for question in json.loads(listed.stdout):
+            tables.setdefault(question["module"], {})[question["key"]] = question.get("default", "")
+        answers = self.work / "core-answers.toml"
+        answers.write_text("".join(f'[modules."{module}"]\n' + "".join(f"{json.dumps(k)} = {json.dumps(v)}\n" for k, v in values.items()) + "\n"
+                                   for module, values in sorted(tables.items())), encoding="utf-8")
+        result = run(setup + (["--module-answers", str(answers)] if tables else []))
+        answers.unlink()
         if result.returncode != 0:
             raise Prerequisite(f"setup.py exited {result.returncode}: {result.stderr or result.stdout}")
         # the module arrives after the core setup: its nine questions are pending, as on an upgraded 3.x project
@@ -284,8 +296,11 @@ def c_fresh(r: Runner) -> None:
                  "confluence_mcp_server": "", "planning_space": "SHOP", "planning_root_page": "123456", "tickets_space": "",
                  "tickets_root_page": ""}, a
     no_markers(project)
-    # a file bind does not target keeps exactly the user's bytes
+    # a file bind does not target keeps exactly the user's bytes. At BMAD v7.2.0 that includes the 3.x files of
+    # bmad-prd and bmad-ux: upstream removed both skills, so bind no longer targets them (Decision P5-13.2)
     assert custom(project, "bmad-create-epics-and-stories.toml").read_bytes() == USER_EPICS.encode("utf-8")
+    assert custom(project, "bmad-prd.toml").read_bytes() == USER_PRD.encode("utf-8")
+    assert custom(project, "bmad-ux.toml").read_bytes() == USER_UX.encode("utf-8")
     # bind's own lines out again: every file is the user content, byte for byte (CRLF, non-ASCII, no final newline)
     back = unbound_bytes(r, project)
     assert back["bmad-prd.toml"] == USER_PRD.encode("utf-8"), back["bmad-prd.toml"]
@@ -294,7 +309,7 @@ def c_fresh(r: Runner) -> None:
     assert back["bmad-create-epics-and-stories.toml"] == USER_EPICS.encode("utf-8")
     code, out = r.bind(project, "status")
     assert "status: bound" in out, out
-    assert "bmad-prd [workflow] external_handoffs: bound" in out or "external_handoffs: bound" in out, out
+    assert "bmad-facilitate [workflow] external_handoffs: bound" in out, out
     # backups: one copy per changed file, equal to the original bytes
     backup = Path(summary["backup_dir"])
     index = [l.split("\t") for l in (backup / "index.txt").read_text(encoding="utf-8").splitlines()]
@@ -309,7 +324,7 @@ def c_fresh(r: Runner) -> None:
     for k in KEYS:
         assert f"`{k}`" in text, k
     for needle in ("mapped: from `sprint_management.jira_url`", "asked: answered by the user", "default: not in the 3.x binding",
-                   "_bmad-output/project-layout.yaml` is kept", "lines 1-14 (publish hook block) deleted", "bind: 16 slot(s) bound"):
+                   "_bmad-output/project-layout.yaml` is kept", "lines 1-14 (publish hook block) deleted", "bind: 9 slot(s) bound"):
         assert needle in text, needle
 
 
@@ -523,7 +538,7 @@ def main(argv: list[str] | None = None) -> int:
     log = lambda s: print(s, flush=True)  # noqa: E731
     work = Path(tempfile.mkdtemp(prefix="test-migrate-binding-"))
     try:
-        if args.tree is None or not (Path(args.tree) / "skills" / "bmad" / "scripts" / "setup.py").is_file():
+        if args.tree is None or not bmad_tree.is_tree(Path(args.tree)):
             raise Prerequisite("--tree (or BMAD_V7_TREE) must be a BMAD-METHOD checkout at the pinned commit")
         node_version = run([tool("node"), "--version"]).stdout.strip()
         if not re.match(r"v(\d+)\.(\d+)", node_version) or tuple(map(int, re.match(r"v(\d+)\.(\d+)", node_version).groups())) < (22, 20):

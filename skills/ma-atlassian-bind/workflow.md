@@ -44,7 +44,7 @@ What it writes: each owned key into `{project-root}/_bmad/custom/<skill>.toml`, 
 3. Show the output verbatim. Each slot line reads `<skill> [<table>] <key>: <state>`. Then explain, one sentence each, only the lines that need the user:
    - `collision`: the user already set that key in the named file; bind left the whole file unchanged. Offer two ways: remove their own key and run bind again, or keep their value and leave that target unbound.
    - `slot missing`: the installed skill no longer declares that key; nothing was written. Say that the module and the installed BMad version disagree.
-   - `refused`: the file does not parse, holds damaged `ma-atlassian` marker lines, or the written value did not resolve (the file was restored). Ask the user to repair the named file.
+   - `refused`: the file does not parse, holds damaged `ma-atlassian` marker lines, the written value did not resolve, or `resolve_customization.py --check` found an error in the file (an unknown key, a wrong type, a missing `file:` reference; the file was restored). Ask the user to repair the named file.
    - `not installed`: that upstream skill is not in the project; this is not an error.
    - `unbound: missing answer <key>`: a required answer is empty; offer to ask `bmad` to run `bmad setup ma-atlassian` to answer it, then run bind again.
    - `not written (no --jira-store)`: the Jira store was not bound and BMAD's default ticket store stays in use; when the line says an existing file was left, offer `unbind` then `bind` without the Jira store to remove the keys an earlier bind wrote.

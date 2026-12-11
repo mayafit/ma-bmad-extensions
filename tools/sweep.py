@@ -54,6 +54,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
 import check_names  # noqa: E402  (tools/check_names.py, the FR287 rule)
 
 RECORD_PREFIX = "bmod-"
@@ -197,12 +198,13 @@ def load_tree(tree: Path | None) -> tuple[set[str] | None, set[tuple[str, str]]]
     """Upstream skill names (None = accept every bmad-* name) and upstream module config keys."""
     if tree is None:
         return None, set()
-    skills_dir = tree / "skills"
-    if not skills_dir.is_dir():
-        raise SystemExit(f"error: {tree} holds no skills/ folder; pass the BMAD-METHOD checkout as --tree")
+    try:
+        bmad_tree.modules(tree)
+    except bmad_tree.LayoutError:
+        raise SystemExit(f"error: {tree} holds no skills/ folder; pass the BMAD-METHOD checkout as --tree") from None
     names: set[str] = set()
     keys: set[tuple[str, str]] = set()
-    for folder in sorted(p for p in skills_dir.iterdir() if p.is_dir()):
+    for folder in bmad_tree.skill_dirs(tree):  # skills/<module>/<skill>/ (BMAD v7.2.0)
         names.add(folder.name)
         manifest = folder / "bmod.toml"
         if folder.name.startswith(RECORD_PREFIX) and manifest.is_file():

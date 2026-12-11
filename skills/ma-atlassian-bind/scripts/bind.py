@@ -18,7 +18,11 @@ bind    For every slot (skill, table, key) of the table whose skill is installed
             markers, is reported and left unchanged.
           - Bind validates its own output on every target, with or without a `workflow.md`: the new text must
             parse and keep every other value, and after the write `resolve_customization.py` (the project's
-            `_bmad/scripts/`) must return each written value; otherwise the file is restored and reported.
+            `_bmad/scripts/`) must return each written value, and `resolve_customization.py --check` (BMAD
+            v7.2.0) must report no error in the file bind wrote (an unknown key, a type mismatch, a missing
+            `file:` reference); otherwise the file is restored and reported (Decision P5-13.4). `--check` is
+            the guard for a target without a `workflow.md` (`bmad-facilitate`), which `render_skill.py` never
+            validates.
           - Then, only with `--jira-store`, the store starter goes into `_bmad/custom/ticketing-store-config.toml`,
             key by key, only keys the file does not yet define, the same marker pairs around each. Without
             `--jira-store` no store file is written, and bmad-agent-po keeps the ticket store BMAD configures
@@ -28,8 +32,11 @@ bind    For every slot (skill, table, key) of the table whose skill is installed
 unbind  Removes every marker pair (and every `# ma-atlassian:created` header left empty) from `_bmad/custom/*.toml`,
         the store file included, with or without `--jira-store`; a bind then unbind restores each file byte for
         byte, and a file bind created is deleted.
+        A `<skill>.toml` holding ma-atlassian lines for a skill the table no longer targets (BMAD v7.2.0 removed
+        five; Decision P5-13.2) has those lines removed, byte for byte, as unbind would.
 status  The two destinations, every empty required answer ("unbound: missing answer <key>"), and per slot:
-        bound / outdated / unbound / collision / slot missing / not installed / refused; then the store file.
+        bound / outdated / unbound / collision / slot missing / not installed / refused; files holding orphaned
+        ma-atlassian lines (a skill no longer a target); then the store file.
         An absent store file is a normal state (BMAD's default ticket store in use), not an unbound item.
 
 Module answers are read only through `_bmad/scripts/resolve_config.py` (`modules.ma-atlassian.*`).
@@ -45,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -738,6 +746,64 @@ def resolver_holds(ctx: Context, skill: str, ours: dict[str, Any]) -> str | None
     return f"resolve_customization.py does not return {', '.join(lost)}" if lost else None
 
 
+def _same_file(a: str | Path, b: Path) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def contract_holds(ctx: Context, skill: str, path: Path) -> str | None:
+    """None when `resolve_customization.py --check` reports no error in `path`; else the reason.
+
+    `--check` validates every override file of the skill (team, personal, rules) against the installed
+    customize.toml. Only the errors in `path`, the file bind wrote, are bind's to refuse; a check that does not
+    run, or prints no report, fails closed.
+    """
+    result = run_script(ctx, "resolve_customization.py",
+                        ["--skill", str(ctx.skills_root / skill), "--project-root", str(ctx.project), "--check"])
+    try:
+        report = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        report = None
+    if result.returncode == 2 and "--check" in result.stderr:
+        return "resolve_customization.py has no --check: the installed BMad predates v7.2.0; update BMad, then bind again"
+    if not isinstance(report, dict) or result.returncode not in (0, 1):
+        return f"resolve_customization.py --check exited {result.returncode}: {(result.stderr or result.stdout).strip()}"
+    # an error that names no file cannot be placed elsewhere: it counts against the file bind wrote (fail closed)
+    errors = [e if isinstance(e, dict) else {"kind": "error", "message": str(e)} for e in report.get("errors", [])]
+    errors = [e for e in errors if not e.get("file") or _same_file(e["file"], path)]
+    if report.get("ok") is False and not report.get("errors"):
+        errors = [{"kind": "error", "message": "--check reported not ok and listed no error"}]
+    if not errors:
+        return None
+
+    def one(e: dict) -> str:
+        if e.get("key"):  # the upstream message repeats the file's full path; the key and target say it
+            return f"{e.get('kind', 'error')} {e['key']}" + (f" -> {e['target']}" if e.get("target") else "")
+        return f"{e.get('kind', 'error')} ({e.get('message', '')})"
+    return "resolve_customization.py --check: " + "; ".join(one(e) for e in errors)
+
+
+def orphans(ctx: Context) -> list[Path]:
+    """`_bmad/custom/<skill>.toml` files holding ma-atlassian lines for a skill the table no longer targets.
+
+    BMAD v7.2.0 removed five skills the earlier table bound (Decision P5-13.2), so a project bound before the
+    re-pin keeps pairs no slot walks any more. Personal layers and the store file are never such a file.
+    """
+    if not ctx.custom.is_dir():
+        return []
+    targets = {slot.skill for slot in ctx.table.slots}
+    found = []
+    for path in sorted(p for p in ctx.custom.glob("*.toml") if p.is_file()):
+        if path.name == ctx.table.store_file or path.name.endswith(".user.toml") or path.stem in targets:
+            continue
+        try:
+            text = read_text(path)
+        except Refused:
+            text = path.read_bytes().decode("utf-8", errors="replace")
+        if text and START in text:
+            found.append(path)
+    return found
+
+
 def rel(ctx: Context, path: Path) -> str:
     try:
         return path.relative_to(ctx.project).as_posix()
@@ -808,12 +874,18 @@ def cmd_bind(ctx: Context, out) -> int:
         if plan.changed:
             write_text(path, plan.text)
             ours = {w.path: w.value for w in wants}
-            invalid = resolver_holds(ctx, skill, ours) if ours else None
+            try:
+                invalid = resolver_holds(ctx, skill, ours) if ours else None
+                invalid = invalid or contract_holds(ctx, skill, path)
+            except Prerequisite:
+                write_text(path, text)  # a validator that cannot run leaves no unvalidated file behind
+                raise
             if invalid:
                 write_text(path, text)  # restore the file as it was (or remove the one bind created)
         for slot in slots:
             if slot in missing_slots:
                 note = " (stale pair removed)" if plan.actions.get(slot.path) == "removed" and not invalid else ""
+                note = f" (refused: {invalid}; file restored)" if invalid else note
                 out(f"{skill} [{slot.table}] {slot.key}: slot missing (the installed customize.toml does not declare it as a {slot.form}){note}")
                 counts["missing"] += 1
                 continue
@@ -833,6 +905,18 @@ def cmd_bind(ctx: Context, out) -> int:
         elif collided:
             counts["collision"] += 1
             problems += 1
+    for path in orphans(ctx):
+        try:
+            plan = plan_unbind(read_text(path) or "")
+        except Refused as error:
+            out(f"{rel(ctx, path)}: refused ({error}); {path.stem} is no longer a bind target, unbind cannot clean it either")
+            problems += 1
+            continue
+        if plan.changed:
+            write_text(path, plan.text)
+            removed = [p for p, a in plan.actions.items() if a == "removed"][::-1]
+            out(f"{rel(ctx, path)}: {path.stem} is no longer a bind target at the pinned BMAD; its ma-atlassian lines removed"
+                + (f" ({', '.join(removed)})" if removed else "") + ("; the file was bind's alone and is deleted" if not plan.text else ""))
     store_path = ctx.custom / ctx.table.store_file
     if not ctx.jira_store:
         if store_path.exists():
@@ -939,6 +1023,9 @@ def cmd_status(ctx: Context, out) -> int:
             if state not in ("bound", "not installed"):
                 unbound += 1
             out(f"{skill} [{slot.table}] {slot.key}: {state}  -- {slot.role}")
+    for path in orphans(ctx):
+        unbound += 1
+        out(f"{rel(ctx, path)}: orphaned ma-atlassian lines ({path.stem} is no longer a bind target); bind or unbind removes them")
     store_path = ctx.custom / ctx.table.store_file
     try:
         text = read_text(store_path)

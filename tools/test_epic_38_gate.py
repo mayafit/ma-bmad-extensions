@@ -70,8 +70,12 @@ def tree_digest(root: Path) -> str:
 # 38.6 AC4, AC5 -- bind leaves no trace, and a user override survives
 # --------------------------------------------------------------------------------------
 
-USER_FILE = b"# my own notes\r\n[workflow]\r\nmy_key = \"mine\"\r\n"
-USER_FILE_NO_EOL = b"[workflow]\nkeep = \"this\""
+# Story 40.6 (Decision P5-13.2): the seeds were bmad-prd.toml and bmad-ux.toml, two skills BMAD v7.2.0 removed, so
+# bind no longer writes into them and the case would not prove coexistence. They are seeded on two targets bind
+# writes into, bmad-facilitate (CRLF) and bmad-build (no final newline), with keys those skills declare: bind
+# validates every file it writes with resolve_customization.py --check, which refuses an undeclared key.
+USER_FILE = b"# my own notes\r\n[workflow]\r\npersistent_facts = [\"mine\"]\r\n"
+USER_FILE_NO_EOL = b"[workflow]\nactivation_steps_append = [\"this\"]"
 
 
 def c_unbind_no_trace(r) -> None:
@@ -81,8 +85,8 @@ def c_unbind_no_trace(r) -> None:
 
     # Seed user-authored files bind will have to coexist with, including a CRLF file and one with no
     # final newline, so the comparison covers the byte shapes most likely to be normalised by accident.
-    tb.custom(project, "bmad-prd.toml").write_bytes(USER_FILE)
-    tb.custom(project, "bmad-ux.toml").write_bytes(USER_FILE_NO_EOL)
+    tb.custom(project, "bmad-facilitate.toml").write_bytes(USER_FILE)
+    tb.custom(project, "bmad-build.toml").write_bytes(USER_FILE_NO_EOL)
 
     before = tree_digest(project)
 
@@ -91,6 +95,8 @@ def c_unbind_no_trace(r) -> None:
     assert any("slot(s) bound" in line for line in out), f"no bind summary: {out[-5:]}"
     after_bind = tree_digest(project)
     assert after_bind != before, "bind changed nothing, so this case would prove nothing"
+    for name, seed in (("bmad-facilitate.toml", USER_FILE), ("bmad-build.toml", USER_FILE_NO_EOL)):
+        assert tb.custom(project, name).read_bytes() != seed, f"bind did not write into the seeded {name}"
 
     code, out = r.bind.call("unbind", project)
     assert code == 0, f"unbind exited {code}: {out[-5:]}"

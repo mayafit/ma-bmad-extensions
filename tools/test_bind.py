@@ -12,15 +12,21 @@ still run as `uv run --no-cache` subprocesses, as in a real run). The store star
 `skills/ma-atlassian-bind/config/jira-onprem-ticketing.toml` (Story 38.2), unless `--starter FILE` names
 another; the expected key counts are read from it.
 
-Cases: fresh bind (every slot, the store file, Sofia's `read_store.py`, the six targets without `workflow.md`
-through the resolver); idempotent re-bind (no write); user-key collision (file unchanged) and a scalar in the
-personal layer; undeclared key (slot missing, never written, an earlier pair removed); unparsable file and
-damaged markers (unchanged); existing header reused, CRLF and no-final-newline bytes kept; unbind restoring
-every file byte for byte (created files deleted, user store keys kept); status (destinations, missing answers,
-`tickets_space` fallback, outdated after an answer change); not installed; starter missing; a personal layer
-that does not parse on a target without `workflow.md` (the resolver check restores the file); `render_skill.py`
-on the bound targets that have a `workflow.md`; the output through `tools/validate_customize.py`; the command
-line through `uv run --no-cache`.
+The bind target table is the nine slots on six skills of Decision P5-13.2 at BMAD v7.2.0 (Story 40.6); the
+one target without a `workflow.md` is `bmad-facilitate`, whose `on_complete` stays unbound.
+
+Cases: fresh bind (every slot, each declared by the installed `customize.toml` with its shape, `status` bound,
+`on_complete` absent from `bmad-facilitate.toml`, every written file clean under `resolve_customization.py
+--check`, the store file, Sofia's `read_store.py`, the target without `workflow.md` through the resolver);
+idempotent re-bind (no write); user-key collision (file unchanged) and a scalar in the personal layer;
+undeclared key (slot missing, never written, an earlier pair removed); unparsable file and damaged markers
+(unchanged); existing header reused, CRLF and no-final-newline bytes kept; unbind restoring every file byte for
+byte (created files deleted, user store keys kept); status (destinations, missing answers, `tickets_space`
+fallback, outdated after an answer change); not installed; starter missing; a personal layer that does not parse
+on the target without `workflow.md` (the resolver check restores the file); a file `resolve_customization.py
+--check` rejects (an undeclared key: refused, left byte for byte; Decision P5-13.4); `render_skill.py` on the
+bound targets that have a `workflow.md`; the output through `tools/validate_customize.py`; the command line
+through `uv run --no-cache`.
 
 `--mutants` applies one source mutation per copy of `bind.py` and requires the case named for it to fail.
 
@@ -48,6 +54,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+
 SKILL = REPO / "skills" / "ma-atlassian-bind"
 SCRIPT = SKILL / "scripts" / "bind.py"
 TARGETS = SKILL / "references" / "bind-targets.toml"
@@ -55,7 +64,8 @@ STARTER = SKILL / "config" / "jira-onprem-ticketing.toml"
 VALIDATOR = HERE / "validate_customize.py"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan", "ma-atlassian-confluence-record-root-page")
-NO_WORKFLOW = ("bmad-prd", "bmad-architecture", "bmad-facilitate", "bmad-ux", "bmad-product-brief", "bmad-prfaq")
+NO_WORKFLOW = ("bmad-facilitate",)  # the one bind target without a workflow.md at BMAD v7.2.0 (P5-13.4)
+SLOTS = 9  # Decision P5-13.2: nine slots on six skills
 ANSWERS = {
     "jira_site": "https://jira.example.test",
     "jira_project_key": "SHOP",
@@ -117,25 +127,30 @@ class World:
         self.keys = len(leaf_paths(tomllib.loads(starter.read_text(encoding="utf-8"))))
 
     def build(self) -> None:
-        tree_skills = self.tree / "skills"
         names: list[str] = []
         for record in CORE_RECORDS:
-            data = tomllib.loads((tree_skills / record / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
+            data = tomllib.loads((bmad_tree.skill_dir(self.tree, record) / "bmod.toml").read_text(encoding="utf-8"))["bmod"]
             names += [record, *data["skills"]]
         self.skills.mkdir(parents=True)
-        for name in names:
-            source = tree_skills / name
-            if not source.is_dir():
-                source = next(tree_skills.rglob(f"{name}/SKILL.md")).parent
-            shutil.copytree(source, self.skills / name)
+        for name in names:  # skills/<module>/<name>/ upstream; side by side in the installed folder
+            shutil.copytree(bmad_tree.skill_dir(self.tree, name), self.skills / name)
         for name in MODULE_FOLDERS:
             shutil.copytree(REPO / "skills" / name, self.skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+        setup = [uv(), "run", "--no-cache", str(bmad_tree.bmad_script(self.tree, "setup.py")), "--project-root",
+                 str(self.base), "--skill", str(self.skills / "bmad"), "--root", str(self.skills)]
+        # every pending question answered: ma-atlassian's with ANSWERS, the core modules' (v7.2.0 asks some,
+        # e.g. core-tools.design_system) with their defaults, as install_test.py does
+        listed = run(setup + ["--list-config-questions"])
+        if listed.returncode != 0:
+            raise Prerequisite(f"setup.py --list-config-questions exited {listed.returncode}: {listed.stderr or listed.stdout}")
+        tables: dict[str, dict] = {"ma-atlassian": dict(ANSWERS)}
+        for question in json.loads(listed.stdout):
+            if question["module"] != "ma-atlassian":
+                tables.setdefault(question["module"], {})[question["key"]] = question.get("default", "")
         answers = self.work / "answers.toml"
-        answers.write_text('[modules."ma-atlassian"]\n' + "".join(f"{k} = {json.dumps(v)}\n" for k, v in ANSWERS.items()),
-                           encoding="utf-8")
-        result = run([uv(), "run", "--no-cache", str(tree_skills / "bmad" / "scripts" / "setup.py"), "--project-root",
-                      str(self.base), "--skill", str(self.skills / "bmad"), "--root", str(self.skills),
-                      "--module-answers", str(answers)])
+        answers.write_text("".join(f'[modules."{module}"]\n' + "".join(f"{json.dumps(k)} = {json.dumps(v)}\n" for k, v in values.items()) + "\n"
+                                   for module, values in sorted(tables.items())), encoding="utf-8")
+        result = run(setup + ["--module-answers", str(answers)])
         answers.unlink()
         if result.returncode != 0:
             raise Prerequisite(f"setup.py --module-answers exited {result.returncode}: {result.stderr or result.stdout}")
@@ -190,6 +205,14 @@ def resolve(world: World, project: Path, skill: str, keys: list[str], skills: Pa
     return json.loads(result.stdout)
 
 
+def contract_check(world: World, project: Path, skill: str) -> dict:
+    """`resolve_customization.py --check` (BMAD v7.2.0) on one skill: the report, independent of bind.py."""
+    result = run([uv(), "run", "--no-cache", str(project / "_bmad" / "scripts" / "resolve_customization.py"),
+                  "--skill", str(world.skills / skill), "--project-root", str(project), "--check"])
+    assert result.returncode in (0, 1), result.stderr
+    return json.loads(result.stdout)
+
+
 def validator(world: World, project: Path) -> subprocess.CompletedProcess:
     return run([uv(), "run", "--no-cache", str(VALIDATOR), "--tree", str(world.tree), "--custom-dir", str(project / "_bmad" / "custom")])
 
@@ -207,7 +230,22 @@ def c_fresh(r: Runner) -> None:
     code, out = r.call("bind", p)
     assert code == 0, out
     slots = table_slots()
-    assert len(slot_lines(out, "written")) == len(slots) == 16, out
+    assert len(slot_lines(out, "written")) == len(slots) == SLOTS, out
+    # FR303: every slot is declared by the installed (v7.2.0) customize.toml with the shape the table writes
+    for s in slots:
+        default = tomllib.loads((r.w.skills / s["skill"] / "customize.toml").read_text(encoding="utf-8"))
+        found, value = r.b.lookup(default, f"{s['table']}.{s['key']}")
+        assert found and isinstance(value, list if s["form"] == "list" else str), (s["skill"], s["key"])
+    # P5-13.2: bmad-facilitate on_complete stays unbound
+    facilitate = tomllib.loads(custom(p, "bmad-facilitate.toml").read_text(encoding="utf-8"))
+    assert "on_complete" not in facilitate["workflow"], facilitate
+    assert "on_complete" not in custom(p, "bmad-facilitate.toml").read_text(encoding="utf-8")
+    # P5-13.4: every file bind wrote passes resolve_customization.py --check
+    for skill in sorted({s["skill"] for s in slots}):
+        report = contract_check(r.w, p, skill)
+        assert report["ok"] and not report["errors"], (skill, report)
+    code, status = r.call("status", p)
+    assert code == 0 and len(slot_lines(status, "bound")) == SLOTS and status[-1] == "status: bound", status
     for skill in {s["skill"] for s in slots}:
         text = custom(p, f"{skill}.toml").read_text(encoding="utf-8")
         for s in (s for s in slots if s["skill"] == skill):
@@ -226,7 +264,7 @@ def c_fresh(r: Runner) -> None:
               "--project-root", str(p), "-k", "tickets.store", "-k", "tickets.key", "-k", "verbs.write"])
     got = json.loads(rs.stdout)
     assert rs.returncode == 0 and got["tickets.store"] == "jira-onprem" and got["tickets.key"] == ANSWERS["jira_project_key"], rs.stdout + rs.stderr
-    # the six targets without workflow.md: present, bound, and the resolver returns our value
+    # the target without workflow.md: present, bound, and the resolver returns our value
     for skill in NO_WORKFLOW:
         assert not (r.w.skills / skill / "workflow.md").exists(), f"{skill} has a workflow.md at the pin"
         mine = [s for s in slots if s["skill"] == skill]
@@ -253,7 +291,7 @@ def c_idempotent(r: Runner) -> None:
         os.utime(f, (OLD, OLD))
     code, out = r.call("bind", p)
     assert code == 0, out
-    assert len(slot_lines(out, "unchanged")) == 16 and not slot_lines(out, "written") and not slot_lines(out, "updated"), out
+    assert len(slot_lines(out, "unchanged")) == SLOTS and not slot_lines(out, "written") and not slot_lines(out, "updated"), out
     assert any(f"0 key(s) written, 0 updated, {r.w.keys} unchanged" in l for l in out), out
     for f in files:
         assert f.read_bytes() == before[f] and int(f.stat().st_mtime) == OLD, f"{f.name} rewritten by an idempotent bind"
@@ -261,22 +299,22 @@ def c_idempotent(r: Runner) -> None:
 
 def c_collision(r: Runner) -> None:
     p = r.w.project()
-    user = b'# our team\n[workflow]\nexternal_handoffs = ["Mirror the PRD to our wiki."]\n'
-    prd = custom(p, "bmad-prd.toml")
-    prd.write_bytes(user)
-    ux_user = custom(p, "bmad-ux.user.toml")
-    ux_user.write_bytes(b'[workflow]\non_complete = "Tell me when done."\n')
+    user = b'# our team\n[workflow]\nexternal_handoffs = ["Mirror every document to our wiki."]\n'
+    fac = custom(p, "bmad-facilitate.toml")
+    fac.write_bytes(user)
+    po_user = custom(p, "bmad-agent-po.user.toml")
+    po_user.write_bytes(b'[workflow]\nboard_after = "Tell me when done."\n')
     code, out = r.call("bind", p)
     assert code == 1, out
-    assert any(l.startswith("bmad-prd [workflow] external_handoffs: collision (user value in _bmad/custom/bmad-prd.toml; file unchanged)") for l in out), out
-    assert any(l.startswith("bmad-prd [workflow] external_sources: not written (the file has a collision)") for l in out), out
-    assert prd.read_bytes() == user, "a file with a collision was changed"
-    assert any(l.startswith("bmad-ux [workflow] on_complete: collision (user layer)") for l in out), out
-    assert not custom(p, "bmad-ux.toml").exists(), "bmad-ux.toml written although the personal layer sets on_complete"
-    assert any(l.startswith("bmad-architecture [workflow] external_handoffs: written") for l in out), "other targets must still bind"
+    assert any(l.startswith("bmad-facilitate [workflow] external_handoffs: collision (user value in _bmad/custom/bmad-facilitate.toml; file unchanged)") for l in out), out
+    assert any(l.startswith("bmad-facilitate [workflow] external_sources: not written (the file has a collision)") for l in out), out
+    assert fac.read_bytes() == user, "a file with a collision was changed"
+    assert any(l.startswith("bmad-agent-po [workflow] board_after: collision (user layer)") for l in out), out
+    assert not custom(p, "bmad-agent-po.toml").exists(), "bmad-agent-po.toml written although the personal layer sets board_after"
+    assert any(l.startswith("bmad-build [workflow] activation_steps_prepend: written") for l in out), "other targets must still bind"
     code, out = r.call("status", p)
-    assert any("bmad-prd [workflow] external_handoffs: collision (user value in _bmad/custom/bmad-prd.toml)" in l for l in out), out
-    assert any("bmad-ux [workflow] on_complete: collision (user value in bmad-ux.user.toml)" in l for l in out), out
+    assert any("bmad-facilitate [workflow] external_handoffs: collision (user value in _bmad/custom/bmad-facilitate.toml)" in l for l in out), out
+    assert any("bmad-agent-po [workflow] board_after: collision (user value in bmad-agent-po.user.toml)" in l for l in out), out
 
 
 def c_undeclared(r: Runner) -> None:
@@ -309,49 +347,49 @@ def c_undeclared(r: Runner) -> None:
 
 def c_unparsable(r: Runner) -> None:
     p = r.w.project()
-    bad = b"[workflow\non_complete = \n"
-    ux = custom(p, "bmad-ux.toml")
-    ux.write_bytes(bad)
+    bad = b"[workflow\nexternal_handoffs = \n"
+    fac = custom(p, "bmad-facilitate.toml")
+    fac.write_bytes(bad)
     damaged = b"[workflow]\n# ma-atlassian:start workflow.activation_steps_prepend\nactivation_steps_prepend = []\n"
     build = custom(p, "bmad-build.toml")
     build.write_bytes(damaged)
     code, out = r.call("bind", p)
     assert code == 1, out
-    assert any(l.startswith("bmad-ux [workflow] on_complete: refused") and "does not parse as TOML" in l for l in out), out
+    assert any(l.startswith("bmad-facilitate [workflow] external_handoffs: refused") and "does not parse as TOML" in l for l in out), out
     assert any(l.startswith("bmad-build [workflow] activation_steps_prepend: refused") and "no end marker" in l for l in out), out
-    assert ux.read_bytes() == bad and build.read_bytes() == damaged, "a refused file was changed"
+    assert fac.read_bytes() == bad and build.read_bytes() == damaged, "a refused file was changed"
     code, out = r.call("unbind", p)
-    assert code == 1 and ux.read_bytes() == bad and build.read_bytes() == damaged, out
+    assert code == 1 and fac.read_bytes() == bad and build.read_bytes() == damaged, out
 
 
 def c_bytes(r: Runner) -> None:
     p = r.w.project()
-    prd = custom(p, "bmad-prd.toml")
-    prd_user = b"# team PRD rules\r\n[workflow]\r\npersistent_facts = [\r\n  \"Money is integer cents.\",\r\n]\r\n\r\n# keep this comment\r\n[[workflow.extra]]\r\nid = \"x\"\r\n"
-    prd.write_bytes(prd_user)
-    ux = custom(p, "bmad-ux.toml")
-    ux_user = b"[workflow]\nactivation_steps_append = []"  # no final newline
-    ux.write_bytes(ux_user)
+    fac = custom(p, "bmad-facilitate.toml")
+    # bmad-facilitate declares only [workflow]: a second table would be an undeclared key, which --check refuses
+    fac_user = b"# team planning rules\r\n[workflow]\r\npersistent_facts = [\r\n  \"Money is integer cents.\",\r\n]\r\n\r\n# keep this comment\r\n"
+    fac.write_bytes(fac_user)
+    build = custom(p, "bmad-build.toml")
+    build_user = b"[workflow]\nactivation_steps_append = []"  # no final newline
+    build.write_bytes(build_user)
     code, out = r.call("bind", p)
-    # [[workflow.extra]] is not declared by bmad-prd: not ours to judge; bind validates only its own keys
-    text = prd.read_bytes()
+    text = fac.read_bytes()
     assert code == 0, out
-    assert text.startswith(b"# team PRD rules\r\n[workflow]\r\npersistent_facts = [\r\n  \"Money is integer cents.\",\r\n]\r\n# ma-atlassian:start workflow.external_handoffs\r\n"), text[:300]
+    assert text.startswith(b"# team planning rules\r\n[workflow]\r\npersistent_facts = [\r\n  \"Money is integer cents.\",\r\n]\r\n# ma-atlassian:start workflow.external_handoffs\r\n"), text[:300]
     assert text.count(b"[workflow]") == 1, "the existing [workflow] header was not reused"
     assert b"ma-atlassian:created" not in text
     assert not any(line.endswith(b"\n") and not line.endswith(b"\r\n") for line in text.splitlines(keepends=True)), "an LF line in a CRLF file"
-    assert text.endswith(b"\r\n\r\n# keep this comment\r\n[[workflow.extra]]\r\nid = \"x\"\r\n"), text[-120:]
+    assert text.endswith(b"# ma-atlassian:end\r\n\r\n# keep this comment\r\n"), text[-120:]
     data = tomllib.loads(text.decode("utf-8"))
-    assert data["workflow"]["persistent_facts"] == ["Money is integer cents."] and data["workflow"]["extra"] == [{"id": "x"}]
-    u = ux.read_bytes()
-    assert u.startswith(ux_user + b"\n# ma-atlassian:start workflow.on_complete\n") and u.endswith(b"# ma-atlassian:end"), u
+    assert data["workflow"]["persistent_facts"] == ["Money is integer cents."]
+    u = build.read_bytes()
+    assert u.startswith(build_user + b"\n# ma-atlassian:start workflow.activation_steps_prepend\n") and u.endswith(b"# ma-atlassian:end"), u
 
 
 def c_unbind(r: Runner) -> None:
     p = r.w.project()
     originals = {
-        "bmad-prd.toml": b"# team PRD rules\r\n[workflow]\r\npersistent_facts = [\"x\"]\r\n\r\n# keep\r\n",
-        "bmad-ux.toml": b"[workflow]\nactivation_steps_append = []",
+        "bmad-facilitate.toml": b"# team planning rules\r\n[workflow]\r\npersistent_facts = [\"x\"]\r\n\r\n# keep\r\n",
+        "bmad-code-review.toml": b"[workflow]\nactivation_steps_append = []",
         "bmad-agent-po.toml": b"# Sofia team rules\n[workflow]\npublication = \"on_start\"\n",
         "bmad-build.toml": b"[workflow]\n",
         "ticketing-store-config.toml": b"# our store\n[tickets]\nkey = \"OPS\"\n",
@@ -383,13 +421,13 @@ def c_status(r: Runner) -> None:
     assert code == 0, out
     assert out[0] == f"destination planning: site {ANSWERS['confluence_site']}, space PLAN, root page (empty: a page named for the project)", out[0]
     assert out[1].startswith("destination tickets: site https://wiki.example.test, space PLAN (empty: the planning space)"), out[1]
-    assert len(slot_lines(out, "unbound")) == 16 and out[-1].startswith("status: unbound"), out
+    assert len(slot_lines(out, "unbound")) == SLOTS and out[-1].startswith("status: unbound"), out
     set_team_answers(p, planning_space="", jira_site="")
     code, out = r.call("status", p)
     assert "unbound: missing answer jira_site" in out and "unbound: missing answer planning_space" in out, out
     code, out = r.call("bind", p)
     assert code == 2 and "unbound: missing answer planning_space" in out, out
-    assert not custom(p, "bmad-prd.toml").exists(), "bind wrote with a required answer empty"
+    assert not custom(p, "bmad-facilitate.toml").exists(), "bind wrote with a required answer empty"
     set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets home")
     assert r.call("bind", p)[0] == 0
     code, out = r.call("status", p)
@@ -400,9 +438,9 @@ def c_status(r: Runner) -> None:
     set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets home", confluence_site="https://wiki2.example.test")
     code, out = r.call("status", p)
     # every slot that names the Confluence site; Sofia's facts name only Jira
-    assert len(slot_lines(out, "outdated")) == 15 and any(l.startswith("bmad-agent-po [agent] persistent_facts: bound") for l in out), out
+    assert len(slot_lines(out, "outdated")) == SLOTS - 1 and any(l.startswith("bmad-agent-po [agent] persistent_facts: bound") for l in out), out
     code, out = r.call("bind", p)
-    assert code == 0 and len(slot_lines(out, "updated")) == 15 and len(slot_lines(out, "unchanged")) == 1, out
+    assert code == 0 and len(slot_lines(out, "updated")) == SLOTS - 1 and len(slot_lines(out, "unchanged")) == 1, out
     assert r.call("status", p)[1][-1] == "status: bound"
     q = r.w.project()
     assert r.call("bind", q)[0] == 0
@@ -411,11 +449,11 @@ def c_status(r: Runner) -> None:
 
 def c_not_installed(r: Runner) -> None:
     p = r.w.project()
-    skills = r.w.skills_copy(drop=("bmad-prfaq",))
+    skills = r.w.skills_copy(drop=("bmad-retrospective",))
     code, out = r.call("bind", p, skills=skills)
     assert code == 0, out
-    assert "bmad-prfaq [workflow] on_complete: not installed" in out and not custom(p, "bmad-prfaq.toml").exists(), out
-    assert "bmad-prfaq [workflow] on_complete: not installed  -- publish to the planning destination" in r.call("status", p, skills=skills)[1]
+    assert "bmad-retrospective [workflow] activation_steps_prepend: not installed" in out and not custom(p, "bmad-retrospective.toml").exists(), out
+    assert "bmad-retrospective [workflow] activation_steps_prepend: not installed  -- read the ticket's Confluence page" in r.call("status", p, skills=skills)[1]
 
 
 def c_starter_missing(r: Runner) -> None:
@@ -423,17 +461,66 @@ def c_starter_missing(r: Runner) -> None:
     code, out = r.call("bind", p, starter=r.w.work / "no-such-starter.toml")
     assert code == 1, out
     assert any(l.startswith("ticketing-store-config.toml: starter missing") for l in out), out
-    assert len(slot_lines(out, "written")) == 16 and not custom(p, "ticketing-store-config.toml").exists(), out
+    assert len(slot_lines(out, "written")) == SLOTS and not custom(p, "ticketing-store-config.toml").exists(), out
 
 
 def c_resolver_check(r: Runner) -> None:
     p = r.w.project()
-    custom(p, "bmad-prd.user.toml").write_bytes(b"[workflow\n")
+    custom(p, "bmad-facilitate.user.toml").write_bytes(b"[workflow\n")
     code, out = r.call("bind", p)
     assert code == 1, out
-    assert any(l.startswith("bmad-prd [workflow] external_handoffs: refused (resolve_customization.py exited") and "file restored" in l for l in out), out
-    assert not custom(p, "bmad-prd.toml").exists(), "a file whose values the resolver does not return was kept"
-    assert any(l.startswith("bmad-ux [workflow] on_complete: written") for l in out)
+    assert any(l.startswith("bmad-facilitate [workflow] external_handoffs: refused (resolve_customization.py exited") and "file restored" in l for l in out), out
+    assert not custom(p, "bmad-facilitate.toml").exists(), "a file whose values the resolver does not return was kept"
+    assert any(l.startswith("bmad-build [workflow] activation_steps_prepend: written") for l in out)
+
+
+def c_contract_check(r: Runner) -> None:
+    """P5-13.4: after the write, bind runs resolve_customization.py --check; a file it rejects is reported and left
+    byte for byte. bmad-facilitate has no workflow.md, so render_skill.py never validates it."""
+    p = r.w.project()
+    fac = custom(p, "bmad-facilitate.toml")
+    unknown = b"# team planning rules\n[workflow]\npublish_to_wiki = true\n"  # a key bmad-facilitate does not declare
+    fac.write_bytes(unknown)
+    assert not contract_check(r.w, p, "bmad-facilitate")["ok"], "--check must reject an undeclared key before bind runs"
+    code, out = r.call("bind", p)
+    assert code == 1, out
+    for key in ("external_handoffs", "external_sources"):
+        line = next((l for l in out if l.startswith(f"bmad-facilitate [workflow] {key}: refused")), None)
+        assert line and "resolve_customization.py --check" in line and "unknown-key" in line and "workflow.publish_to_wiki" in line \
+            and "file restored" in line, out
+    assert fac.read_bytes() == unknown, "a file --check rejects was left changed"
+    assert any(l.startswith("bmad-build [workflow] activation_steps_prepend: written") for l in out), "other targets must still bind"
+    # an error --check finds in another layer (here the personal file) is not in the file bind wrote: bind proceeds
+    q = r.w.project()
+    custom(q, "bmad-facilitate.user.toml").write_bytes(b"[workflow]\nmine = 1\n")
+    code, out = r.call("bind", q)
+    assert code == 0 and custom(q, "bmad-facilitate.toml").exists(), out
+    report = contract_check(r.w, q, "bmad-facilitate")
+    assert not report["ok"] and all(not e["file"].endswith("bmad-facilitate.toml") for e in report["errors"]), report
+
+
+def c_orphaned(r: Runner) -> None:
+    """Story 40.6: a project bound before the re-pin holds pairs for bmad-prd and bmad-ux, which BMAD v7.2.0 removed.
+    status reports them; bind removes them byte for byte (the user's bytes back, a file bind created deleted)."""
+    p = r.w.project()
+    user = b"# team PRD rules\r\n[workflow]\r\npersistent_facts = [\"x\"]\r\n"
+    prd = custom(p, "bmad-prd.toml")
+    prd.write_bytes(user + b'# ma-atlassian:start workflow.external_handoffs\r\nexternal_handoffs = ["Publish."]\r\n# ma-atlassian:end\r\n')
+    ux = custom(p, "bmad-ux.toml")
+    ux.write_bytes(b'[workflow]  # ma-atlassian:created\n# ma-atlassian:start workflow.on_complete\non_complete = "Publish."\n# ma-atlassian:end\n')
+    keep = custom(p, "bmad-prfaq.user.toml")  # a personal layer is never bind's
+    keep.write_bytes(b"# ma-atlassian:start workflow.on_complete\n")
+    code, out = r.call("status", p)
+    for name in ("bmad-prd", "bmad-ux"):
+        assert any(l.startswith(f"_bmad/custom/{name}.toml: orphaned ma-atlassian lines ({name} is no longer a bind target)") for l in out), out
+    assert not any("bmad-prfaq" in l for l in out) and out[-1].startswith("status: unbound"), out
+    code, out = r.call("bind", p)
+    assert code == 0, out
+    assert any(l.startswith("_bmad/custom/bmad-prd.toml: bmad-prd is no longer a bind target") for l in out), out
+    assert prd.read_bytes() == user, prd.read_bytes()
+    assert not ux.exists(), "a file only bind wrote, for a removed skill, was kept"
+    assert keep.read_bytes() == b"# ma-atlassian:start workflow.on_complete\n"
+    assert r.call("status", p)[1][-1] == "status: bound"
 
 
 def c_render(r: Runner) -> None:
@@ -457,7 +544,7 @@ def c_validator(r: Runner) -> None:
     assert r.call("bind", p)[0] == 0
     result = validator(r.w, p)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 13 override file(s), 0 finding(s)", result.stdout
+    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 8 override file(s), 0 finding(s)", result.stdout
 
 
 def c_cli(r: Runner) -> None:
@@ -466,7 +553,7 @@ def c_cli(r: Runner) -> None:
     assert result.returncode == 0 and "bind" in result.stdout, result.stderr
     p = r.w.project()
     result = run([uv(), "run", "--no-cache", str(script), "bind", "--project-root", str(p), "--starter", str(r.w.starter)])
-    assert result.returncode == 0 and "bind: 16 slot(s) bound" in result.stdout, result.stdout + result.stderr
+    assert result.returncode == 0 and f"bind: {SLOTS} slot(s) bound" in result.stdout, result.stdout + result.stderr
     result = run([uv(), "run", "--no-cache", str(script), "status", "--project-root", str(p), "--starter", str(r.w.starter)])
     assert result.returncode == 0 and result.stdout.strip().splitlines()[-1] == "status: bound", result.stdout
     result = run([uv(), "run", "--no-cache", str(script), "status", "--project-root", str(r.w.work)])
@@ -492,7 +579,7 @@ def c_no_jira_store(r: Runner) -> None:
     p = r.w.project()
     code, out = r.call("bind", p, jira_store=False)
     assert code == 0, out
-    assert len(slot_lines(out, "written")) == 16, out
+    assert len(slot_lines(out, "written")) == SLOTS, out
     assert not custom(p, "ticketing-store-config.toml").exists(), "bind without --jira-store wrote the store file"
     assert any(l.startswith("ticketing-store-config.toml: not written (no --jira-store)") for l in out), out
     # the exempt expansions come from the shipped bind.py and table, never from the code under test
@@ -527,7 +614,7 @@ def c_no_jira_store(r: Runner) -> None:
 
 
 CASES = {
-    "fresh": (c_fresh, "fresh bind: 16 slots, every starter key, read_store.py, the six targets without workflow.md through the resolver"),
+    "fresh": (c_fresh, "fresh bind: the nine slots declared at the pin, status bound, on_complete unbound, --check clean, every starter key, read_store.py, bmad-facilitate through the resolver"),
     "idempotent": (c_idempotent, "re-bind writes nothing (bytes and mtime unchanged)"),
     "collision": (c_collision, "a user key: collision, file unchanged; a personal-layer scalar: collision, nothing written"),
     "undeclared": (c_undeclared, "undeclared or reshaped slot: reported missing, never written, earlier pair removed, render still exits 0"),
@@ -538,6 +625,8 @@ CASES = {
     "not-installed": (c_not_installed, "a target absent on disk is reported, not failed"),
     "starter-missing": (c_starter_missing, "starter missing: reported, skill targets still bound, exit 1"),
     "resolver": (c_resolver_check, "a target without workflow.md whose values the resolver does not return: file restored"),
+    "contract-check": (c_contract_check, "a file resolve_customization.py --check rejects (undeclared key): refused, left byte for byte (P5-13.4)"),
+    "orphaned": (c_orphaned, "pairs left for a skill no longer a target (removed at v7.2.0): status reports, bind removes byte for byte"),
     "render": (c_render, "render_skill.py exits 0 on the five bound targets that have a workflow.md"),
     "validator": (c_validator, "bind's output passes tools/validate_customize.py (36.4 contract)"),
     "cli": (c_cli, "command line: uv run --no-cache bind.py --help / bind / status; exit 2 without _bmad"),
@@ -556,10 +645,20 @@ MUTANTS = (
     ("store overwrites user keys", '"kept" if store else', '"written" if store else', "unbind"),
     ("status hides missing answers", '    for key in missing:\n        out(f"unbound: missing answer {key}")\n    unbound = len(missing)\n', "    unbound = 0\n", "status"),
     ("no tickets_space fallback", '"tickets_space": answers["tickets_space"] or answers["planning_space"]', '"tickets_space": answers["tickets_space"]', "status"),
-    ("resolver check skipped", "            invalid = resolver_holds(ctx, skill, ours) if ours else None\n", "            invalid = None\n", "resolver"),
-    ("resolver check only with workflow.md", "            invalid = resolver_holds(ctx, skill, ours) if ours else None\n",
-     '            invalid = resolver_holds(ctx, skill, ours) if ours and (ctx.skills_root / skill / "workflow.md").is_file() else None\n', "resolver"),
+    ("resolver check skipped", "                invalid = resolver_holds(ctx, skill, ours) if ours else None\n", "                invalid = None\n", "resolver"),
+    ("resolver check only with workflow.md", "                invalid = resolver_holds(ctx, skill, ours) if ours else None\n",
+     '                invalid = resolver_holds(ctx, skill, ours) if ours and (ctx.skills_root / skill / "workflow.md").is_file() else None\n', "resolver"),
     ("LF written into CRLF files", "    eol = first_eol(lines)\n    for path in stale:", '    eol = "\\n"\n    for path in stale:', "bytes"),
+    ("--check skipped", "                invalid = invalid or contract_holds(ctx, skill, path)\n", "                invalid = invalid\n", "contract-check"),
+    ("--check errors ignored", "    if not errors:\n        return None\n", "    if True:\n        return None\n", "contract-check"),
+    ("unknown key written to bmad-facilitate, --check skipped",
+     "                invalid = invalid or contract_holds(ctx, skill, path)\n",
+     '                invalid = invalid\n                if skill == "bmad-facilitate":\n                    write_text(path, plan.text + "\\n[workflow.ma_unknown]\\nx = 1\\n")\n', "fresh"),
+    ("unknown key written to bmad-facilitate, --check active",
+     "                invalid = invalid or contract_holds(ctx, skill, path)\n",
+     '                if skill == "bmad-facilitate":\n                    write_text(path, plan.text + "\\n[workflow.ma_unknown]\\nx = 1\\n")\n'
+     "                invalid = invalid or contract_holds(ctx, skill, path)\n", "fresh"),
+    ("orphaned pairs left", "    for path in orphans(ctx):\n        try:\n", "    for path in []:\n        try:\n", "orphaned"),
     ("idempotent re-bind rewrites", "        if plan.changed:\n            write_text(path, plan.text)\n            ours",
      "        if True:\n            write_text(path, plan.text or text)\n            ours", "idempotent"),
 )
@@ -595,7 +694,7 @@ def main(argv: list[str] | None = None) -> int:
     starter = args.starter.resolve()
     work = Path(tempfile.mkdtemp(prefix="test-bind-"))
     try:
-        if args.tree is None or not (Path(args.tree) / "skills" / "bmad" / "scripts" / "setup.py").is_file():
+        if args.tree is None or not bmad_tree.is_tree(Path(args.tree)):
             raise Prerequisite("--tree (or BMAD_V7_TREE) must be a BMAD-METHOD checkout at the pinned commit")
         if not starter.is_file():
             raise Prerequisite(f"store starter {starter} not found")
@@ -621,7 +720,13 @@ def main(argv: list[str] | None = None) -> int:
             copy = work / f"mutant-{len(green)}-{abs(hash(name))}.py"
             copy.write_text(source.replace(old, new), encoding="utf-8")
             sink: list[str] = []
-            red = run_cases(Runner(world, load(copy)), [case], sink.append)
+            try:
+                module = load(copy)
+            except SyntaxError as error:  # a mutant that does not compile proves nothing: it fails the run
+                failed.append(f"mutant {name}")
+                log(f"  x mutant {name}: the mutated bind.py does not compile ({error})")
+                continue
+            red = run_cases(Runner(world, module), [case], sink.append)
             if red:
                 log(f"  ok mutant {name}: {case} red ({sink[-1].strip()[:200]})")
             else:
