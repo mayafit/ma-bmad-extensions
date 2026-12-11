@@ -21,13 +21,14 @@ then ask `bmad` to run `bmad setup <code>`.
 
 ## Checks
 
-CI (`.github/workflows/ci.yml`) runs these against BMAD-METHOD at the pinned commit (`BMAD_CORE` in the workflow). Locally, with Node ≥ 22.20, git and uv:
+CI (`.github/workflows/ci.yml`) runs these against BMAD-METHOD at the pinned commit (`BMAD_CORE` in the workflow: BMAD v7.2.0, whose tree is grouped, `skills/<module>/<skill>/`; `tools/bmad_tree.py` is the one place the tools write that layout down, and `tools/test_pin.py` fences the old pin and the flat paths out). Locally, with Node ≥ 22.20, git and uv:
 
 ```bash
 git init <tree> && git -C <tree> fetch --depth 1 https://github.com/bmad-code-org/BMAD-METHOD.git <BMAD_CORE> && git -C <tree> checkout FETCH_HEAD
-uv run --no-cache <tree>/skills/bmad/scripts/validate_manifests.py --project-root .
+uv run --no-cache <tree>/skills/core-tools/bmad/scripts/validate_manifests.py --project-root .
 uv run --no-cache tools/validate_customize.py --skills-root skills --tree <tree> --render
 uv run --no-cache tools/test_validate_customize.py --mutants
+uv run --no-cache tools/test_pin.py --mutants
 uv run --no-cache tools/lint_uv_guidance.py
 uv run --no-cache tools/check_assignment.py --complete
 uv run --no-cache tools/check_names.py

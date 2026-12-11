@@ -9,7 +9,7 @@ case-table.json`, copied verbatim to `tools/fixtures/coexistence-case-table.json
 block writer: the `ma-standards` block through `apply()` / `remove()`, the installer's `ma-agents` block
 through the same splice with its own marker pair, and upstream's `bmad:context` block through a simulated
 splice whose markers and block template are READ AT RUN TIME from the pinned tree
-(`<tree>/skills/bmad-project-context/references/template.md`); no upstream marker or template text is typed
+(`<tree>/skills/method/bmad-project-context/references/template.md`); no upstream marker or template text is typed
 here (self-checked). The 36.5 reference model is ported below and must reproduce the committed table; with
 the 36.5 carried-forward rule (a `CLAUDE.md` that is only an `@AGENTS.md` import gets no block) it gives the
 AC10 expectations.
@@ -43,7 +43,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SCRIPT = REPO / "skills" / "ma-standards-apply" / "scripts" / "apply_block.py"
 CASE_TABLE = HERE / "fixtures" / "coexistence-case-table.json"
-UPSTREAM_REL = Path("skills") / "bmad-project-context" / "references" / "template.md"
+UPSTREAM_REL = Path("skills") / "method" / "bmad-project-context" / "references" / "template.md"  # grouped layout (BMAD v7.2.0)
 MA_AGENTS = ("<!-- ma-agents:start -->", "<!-- ma-agents:end -->")
 IMPORT_LINE = "@AGENTS.md"
 

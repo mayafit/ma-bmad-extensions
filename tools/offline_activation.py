@@ -48,6 +48,9 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+
 AGENT = "claude-code"
 AGENT_DIR = Path(".claude") / "skills"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
@@ -214,7 +217,7 @@ def activate_module(
     folder = f"bmod-{code}"
     rec = record(skills_dir / folder)
     module_skills = record_skills(skills_dir, folder)
-    core_skills = [name for core in CORE_RECORDS for name in record_skills(tree / "skills", core)]
+    core_skills = [name for core in CORE_RECORDS for name in record_skills(bmad_tree.skill_dir(tree, core).parent, core)]
     project = work / code
     if project.exists():
         shutil.rmtree(project)
@@ -352,8 +355,8 @@ def main(argv: list[str] | None = None) -> int:
         if set(codes) - set(codes_all):
             raise Prerequisite(f"no module record for {sorted(set(codes) - set(codes_all))}")
         tree = args.tree.resolve()
-        if not (tree / "skills" / "bmad" / "scripts" / "setup.py").is_file():
-            raise Prerequisite(f"{tree} is not a BMAD v7 tree")
+        if not bmad_tree.is_tree(tree):
+            raise Prerequisite(f"{tree} is not a BMAD v7.2.0 tree (no skills/core-tools/bmad/scripts/setup.py)")
         node = shutil.which("node")
         if not node or not shutil.which("git"):
             raise Prerequisite("node and git must be on PATH")

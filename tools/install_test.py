@@ -48,6 +48,9 @@ import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+
 REPO = HERE.parent
 AGENT = "claude-code"
 AGENT_DIR = Path(".claude") / "skills"
@@ -118,7 +121,7 @@ def add(cli: list[str], project: Path, source: str, names: list[str]) -> None:
 
 
 def setup(project: Path, tree: Path, *args: str) -> subprocess.CompletedProcess:
-    script = tree / "skills" / "bmad" / "scripts" / "setup.py"
+    script = bmad_tree.bmad_script(tree, "setup.py")
     argv = [
         tool("uv"), "run", "--no-cache", str(script), "--project-root", str(project),
         "--skill", str(project / AGENT_DIR / "bmad"), "--root", str(project / AGENT_DIR), *args,
@@ -161,7 +164,7 @@ def test_module(
     skills_root = records or REPO / "skills"
     rec = record(skills_root / folder)
     module_skills = record_skills(skills_root, folder)
-    core_skills = [name for core in CORE_RECORDS for name in record_skills(tree / "skills", core)]
+    core_skills = [name for core in CORE_RECORDS for name in record_skills(bmad_tree.skill_dir(tree, core).parent, core)]
     project = work / code
     if project.exists():
         shutil.rmtree(project)
@@ -259,8 +262,8 @@ def main(argv: list[str] | None = None) -> int:
         if unknown:
             raise Prerequisite(f"no module record for {unknown}")
         tree = args.tree.resolve()
-        if not (tree / "skills" / "bmad" / "scripts" / "setup.py").is_file():
-            raise Prerequisite(f"{tree} is not a BMAD v7 tree (no skills/bmad/scripts/setup.py)")
+        if not bmad_tree.is_tree(tree):
+            raise Prerequisite(f"{tree} is not a BMAD v7.2.0 tree (no skills/core-tools/bmad/scripts/setup.py)")
         cli = skills_cli(args.skills_cli.resolve())
         if args.from_tag:
             versions = {record(skills_dir / f"bmod-{c}")["version"] for c in codes_all}

@@ -43,6 +43,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+
 SCRIPT = REPO / "skills" / "ma-ops-dev-epic" / "scripts" / "migrate_v6_backlog.py"
 FIXTURE = HERE / "fixtures" / "migrate-v6"
 PROJECT = FIXTURE / "project"
@@ -363,9 +366,9 @@ def t_tickets_py(tree: Path):
     """`tickets.py status` exits 0 on the migrated initiative and on backlog/, before and after the second run."""
     uv = shutil.which("uv")
     assert uv, "uv not on PATH"
-    tickets = tree / "skills" / "bmad-agent-po" / "scripts" / "tickets.py"
-    config_utils = tree / "skills" / "bmad" / "scripts" / "config_utils.py"
-    assert tickets.is_file() and config_utils.is_file(), "not a BMAD v7 tree"
+    tickets = bmad_tree.method_script(tree, "tickets.py")  # the bmod-method record at v7.2.0
+    config_utils = bmad_tree.bmad_script(tree, "config_utils.py")
+    assert tickets.is_file() and config_utils.is_file(), "not a BMAD v7.2.0 tree"
     env = {**os.environ, "DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1"}
     for tracker in (None, "unified.yaml"):
         root = project(tracker)

@@ -1,6 +1,6 @@
 # Bind target table of ma-atlassian (ma-agents PRD F29 "Bind target table" and "Jira store"; FR289, FR290,
-# FR291; Decision P5-11.4). Fixed for the pinned BMAD-METHOD commit (bmadRef.core). `scripts/bind.py` reads
-# this file: it is data, not guidance.
+# FR291; Decisions P5-11.4 and P5-13.2). Fixed for the pinned BMAD-METHOD commit (bmadRef.core, v7.2.0).
+# `scripts/bind.py` reads this file: it is data, not guidance.
 #
 # [[slot]]  One owned key of one upstream skill: `skill`, `table` (`workflow` or `agent`), `key`, `role` (what
 #           the key does, as `status` prints it), `form` (`list` or `string`, the shape the skill's installed
@@ -45,39 +45,13 @@ jira_maps = "The ticket store is jira-onprem: Jira Server/Data Center at {jira_s
 publish_board = "Publish the tickets this board operation changed to {tickets_destination}: each changed ticket file and plan file, and only those. {publish_engine} When no Atlassian MCP tools are available or Confluence cannot be reached, say so once; the board change stands."
 publish_store = "Publish the ticket pages of the initiative store to {tickets_destination}. {publish_engine} When no Atlassian MCP tools are available or Confluence cannot be reached, say so once; the store change stands."
 
-# Publish to the planning destination; read Confluence before drafting (FR290).
-[[slot]]
-skill = "bmad-prd"
-table = "workflow"
-key = "external_handoffs"
-role = "publish to the planning destination"
-form = "list"
-text = "publish_planning"
+# The nine slots on six skills of Decision P5-13.2, measured at BMAD v7.2.0 (Story 40.6). Upstream removed the
+# five planning skills of the earlier table (PRD, architecture, UX, product brief, PR/FAQ); every planning, UX and
+# architecture document now runs through bmad-facilitate. Its `on_complete` is deliberately unbound: its finalize runs
+# `external_handoffs` at step 8 and `on_complete` at step 9 (references/finalize.md), so a publish text in both
+# would publish every document twice.
 
-[[slot]]
-skill = "bmad-prd"
-table = "workflow"
-key = "external_sources"
-role = "read Confluence before drafting"
-form = "list"
-text = "read_planning"
-
-[[slot]]
-skill = "bmad-architecture"
-table = "workflow"
-key = "external_handoffs"
-role = "publish to the planning destination"
-form = "list"
-text = "publish_planning"
-
-[[slot]]
-skill = "bmad-architecture"
-table = "workflow"
-key = "external_sources"
-role = "read Confluence before drafting"
-form = "list"
-text = "read_planning"
-
+# Publish every finished planning document; read Confluence before drafting (FR290).
 [[slot]]
 skill = "bmad-facilitate"
 table = "workflow"
@@ -93,31 +67,6 @@ key = "external_sources"
 role = "read Confluence before drafting"
 form = "list"
 text = "read_planning"
-
-# Publish to the planning destination when the document is complete (FR290).
-[[slot]]
-skill = "bmad-ux"
-table = "workflow"
-key = "on_complete"
-role = "publish to the planning destination"
-form = "string"
-text = "publish_planning"
-
-[[slot]]
-skill = "bmad-product-brief"
-table = "workflow"
-key = "on_complete"
-role = "publish to the planning destination"
-form = "string"
-text = "publish_planning"
-
-[[slot]]
-skill = "bmad-prfaq"
-table = "workflow"
-key = "on_complete"
-role = "publish to the planning destination"
-form = "string"
-text = "publish_planning"
 
 # Read the ticket's Confluence page at activation (FR290).
 [[slot]]
