@@ -9,8 +9,8 @@ Every verb has one form: the tools of an Atlassian MCP server available to the a
 | What | Where | Version |
 |---|---|---|
 | MCP server for Server/Data Center | `https://github.com/sooperset/mcp-atlassian` (`docs/tools-reference.mdx`, `docs/tools/jira-*.mdx`, `src/mcp_atlassian/servers/jira.py`, `utils/toolsets.py`) | `mcp-atlassian` v0.24.4, released 2026-11-13 (MIT; not an Atlassian product) |
-| Upstream Jira Cloud starter | `bmad-agent-po/config/jira-ticketing.toml` | the pre-GA BMAD pin of Story 38.1; the deltas at `v7.2.0` are Story 40.7's (Decision P5-13.5) |
-| Upstream store reading | `bmad-agent-po/scripts/read_store.py`, `references/store-setup.md`, `references/board.md`; ma-agents 36.1 gate findings AC8 (GO-38) | the pre-GA BMAD pin of Story 38.1; the deltas at `v7.2.0` are Story 40.7's (Decision P5-13.5) |
+| Upstream Jira Cloud starter | `bmad-agent-po/config/jira-ticketing.toml` | BMAD `v7.2.0` (`c978bf85`): the `program` key of `[tickets.types]` read there and in every other shipped starter (Story 40.7, Decision P5-13.5) |
+| Upstream store reading | `bmad-agent-po/scripts/read_store.py`, `references/store-setup.md`, `references/board.md`; `bmod-method/scripts/tickets.py`; ma-agents 36.1 gate findings AC8 (GO-38) | BMAD `v7.2.0` (`c978bf85`): the `tickets.py body` payload and the workspace-merged store file (Story 40.7, Decision P5-13.5) |
 | ma-agents 3.x | the 3.x "what's next" skill (the JQL and the shared-account rule); `lib/store-backends.js` | 3.18.x |
 
 What the 3.x line is evidence of: ma-agents 3.x never called Jira itself. Its store backends are `file-system` and `confluence` only; its one Jira skill, the 3.x "what's next" skill that Sofia's board replaces (FR296), handed the JQL `project = <KEY> AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, rank ASC` to "whatever Jira-capable tool is available" and stopped when the tool was authenticated as a shared account. So the 3.x evidence is the JQL and the identity rule, both kept below.
@@ -66,6 +66,8 @@ Connect and check the instance: who the MCP server acts as (the identity clause:
 
 The project is the ticket's own `key`, else that of the nearest container above it, else `[tickets] key`. `tracker_id` is the work item's key, `remote` its url. Status never moves by edit: it moves by transition. A JSON-valued argument is a JSON string.
 
+**The payload (Story 40.7; BMAD v7.2.0, Decision P5-13.5).** What `create` and `edit` send as the summary and the description is the `title` and the `body` that `_bmad/method/scripts/tickets.py body` prints for the ticket, never the ticket file as it stands on disk. `tickets.py` ships in the `bmod-method` record upstream and installs at that path; `references/board.md` of `bmad-agent-po` is where Publish states the same rule. Which call prints them: for a leaf (story, spike, bug), `tickets.py body [<epic folder>] <ref>`, the folder defaulting to the active initiative; for a container (program, initiative, epic), `tickets.py body <file>`, the path to the container's own file. That `title` goes in `summary` and that `body` in `description`, unchanged. What the body leaves out of the file and what it adds to it is upstream's rule and moves with the installed version, so neither this record nor the starter restates it: run the command and send what it prints.
+
 - create: `jira_create_issue {"project_key": "<KEY>", "summary": "...", "issue_type": "Story", "description": "...", "additional_fields": "{\"labels\": [\"story\"], \"parent\": {\"key\": \"<EPIC>\"}}"}`. `issue_type` is the `[tickets.types]` value; `labels` carries the BMad type, `hitl` and `risk-<risk>` as the Cloud starter does; a spike is `Task` plus the label `spike`. `parent` names the epic; an epic sits loose while `[tickets.types].initiative` is empty: leave `parent` out.
 - edit: `jira_update_issue {"issue_key": "<ISSUE>", "fields": "{\"description\": \"...\"}", "additional_fields": "{\"labels\": [\"story\", \"hitl\"]}"}`: body, labels and priority, never the status.
 - transition: `jira_get_transitions {"issue_key": "<ISSUE>"}` then `jira_transition_issue {"issue_key": "<ISSUE>", "transition_id": "<TRANSITION>"}`, the transition whose target status is `[tickets.status].<state>`. `dropped` shares the `Done` status with `done`; the resolution distinguishes them, set in the same call: `..., "fields": "{\"resolution\": {\"name\": \"Won't Do\"}}"`. A workflow whose Done transition has no resolution on its screen rejects the resolution; then a Jira admin adds it to the transition screen, or `dropped` maps to a status of its own.
@@ -78,6 +80,14 @@ The project is the ticket's own `key`, else that of the nearest container above 
 `jira_get_issue {"issue_key": "<ISSUE>", "fields": "key,issuetype,summary,status,assignee,parent,labels,issuelinks,resolution,description"}`: map the status name back through `[tickets.status]` (`Done` with resolution `Won't Do` is `dropped`); the assignee's username; the `is blocked by` links are `after`; the parent's key.
 
 `jira_search {"jql": "parent = <EPIC> ORDER BY created ASC", "fields": "key,issuetype,summary,status,assignee,labels", "limit": 50}` for the children of an epic; the words search `project = <KEY> AND text ~ "<words>" ORDER BY updated DESC`; my work `project = <KEY> AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, rank ASC`, the 3.x "what's next" query unchanged. `limit` is capped at 50 per call; page with `start_at`.
+
+## The store file, and the one an outer workspace root contributes
+
+`bind --jira-store` writes the starter into `_bmad/custom/ticketing-store-config.toml` at **the repository's own root**, and that is the only store file bind writes, reads back or removes: it never writes or edits one at any other root (Story 40.7; FR291).
+
+Reading is wider than writing. From BMAD v7.2.0 `read_store.py` reads `_bmad/custom/ticketing-store-config.toml` at **every** BMad root that `find_bmad_roots()` returns — an outer workspace root first, then the repository — and merges them in that order before laying the result over the store's starter. A repository that sits inside a polyrepo workspace therefore inherits the outer root's store file: its keys apply here unless the repository's own file sets them, because the nearer file is merged last and wins key by key. `read_store.py --no-workspace` reads the repository's own file alone and is how to see what this repository sets by itself.
+
+So a type mapping, a status or a verb that does not match what `bind status` reports may be coming from the outer file. `ma-atlassian-bind status` names that file by its path when one exists, and says nothing about it when the project has no outer BMad root. Changing it is the user's to do, at that root: nothing in this module writes outside the repository.
 
 ## Errors
 
