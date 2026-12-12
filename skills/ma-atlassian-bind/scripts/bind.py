@@ -70,7 +70,10 @@ ANSWER_KEYS = (
     "jira_site", "jira_project_key", "jira_mcp_server", "confluence_site", "confluence_mcp_server",
     "planning_space", "planning_root_page", "tickets_space", "tickets_root_page",
 )
-REQUIRED = ("jira_site", "jira_project_key", "confluence_site", "planning_space")
+# The required answers of FR300 / Decision P5-12.6: the two destinations an MCP server cannot know. `jira_site`
+# and `confluence_site` were required while the texts named a site; no text does (Story 40.3), and an Atlassian
+# MCP server carries its own endpoint, so neither is required here. The questions themselves go in Story 40.4.
+REQUIRED = ("jira_project_key", "planning_space")
 START = "# ma-atlassian:start "
 END = "# ma-atlassian:end"
 CREATED = "  # ma-atlassian:created"
@@ -623,10 +626,10 @@ def derived(answers: dict[str, str]) -> dict[str, str]:
     def root(page: str) -> str:
         return f'the page "{page}"' if page else "the page named for the project"
 
+    # No site is offered: a text that named one would put an endpoint in a bound file, and `{jira_site}` or
+    # `{confluence_site}` in the table now stops bind with "unknown placeholder" (FR289, FR290; P5-12.1).
     return {
-        "jira_site": answers["jira_site"],
         "jira_project_key": answers["jira_project_key"],
-        "confluence_site": answers["confluence_site"],
         "planning_space": answers["planning_space"],
         "tickets_space": answers["tickets_space"] or answers["planning_space"],
         "planning_root": root(answers["planning_root_page"]),
@@ -985,8 +988,9 @@ def cmd_status(ctx: Context, out) -> int:
     tickets_root = answers["tickets_root_page"] or "(empty: a page named for the project)"
     tickets_space = answers["tickets_space"] or (f"{answers['planning_space']} (empty: the planning space)"
                                                  if answers["planning_space"] else "(empty: the planning space)")
-    out(f"destination planning: site {answers['confluence_site'] or '(empty)'}, space {answers['planning_space'] or '(empty)'}, root page {planning_root}")
-    out(f"destination tickets: site {answers['confluence_site'] or '(empty)'}, space {tickets_space}, root page {tickets_root}")
+    # No site: the Atlassian MCP server available to the agent carries it (Decision P5-12.6).
+    out(f"destination planning: space {answers['planning_space'] or '(empty)'}, root page {planning_root}")
+    out(f"destination tickets: space {tickets_space}, root page {tickets_root}")
     missing = [k for k in REQUIRED if not answers[k]]
     for key in missing:
         out(f"unbound: missing answer {key}")
