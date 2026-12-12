@@ -115,7 +115,7 @@ jobs:
       - name: ma-atlassian migration 2 - the Epic 38 answers, store overrides and removed skills' overrides cleared, backups byte-compared, idempotent second run, every mutant red (FR294, FR300; Story 40.4, Decision P5-12.8)
         run: uv run --no-cache tools/test_migrate_answers.py --tree "$BMAD_TREE" --mutants
 
-      - name: ma-atlassian ships no Confluence client and no deleted answer - no engine script named, no endpoint or credential in the module, page rules and the re-publish statement present, no live reference to the four answers FR300 deleted, every mutant red (FR290, FR300; Stories 40.2 and 40.4, Decision P5-12)
+      - name: The four return fences - no deleted engine script or Data Center mock named anywhere, no REST endpoint, site-aimed curl, HTTP call, credential variable, bearer header or basic-auth clause in what ships, page rules and the re-publish statement present, no live reference to the four answers FR300 deleted, every mutant red (FR290, FR300; Stories 40.2, 40.4 and 40.5, Decisions P5-12.1 and P5-12.9)
         run: uv run --no-cache tools/test_atlassian_reduction.py --mutants
 
       - name: Pack the Skills CLI

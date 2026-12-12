@@ -53,7 +53,14 @@ THIS = Path("tools") / Path(__file__).name
 
 # Split so this file's own constants are not the only thing standing between the fence and a false pass:
 # the exemption below is by path, and the mutants prove the scan still finds the names elsewhere.
-DELETED = tuple(f"confluence_{name}.cjs" for name in ("publish", "page_tree", "collision_check"))
+# The three deleted Confluence engine scripts, and the three Data Center mocks and the engine test that
+# existed only to exercise the REST halves (Decision P5-12.1; Story 40.5 AC4). A name is banned here whether
+# it would be a script of this repository or a reference to one in `ma-agents`: the surface spans both.
+DELETED = tuple(f"confluence_{name}.cjs" for name in ("publish", "page_tree", "collision_check")) + (
+    "jira_dc_mock.py",
+    "confluence_dc_mock.py",
+    "test_confluence_engine.py",
+)
 
 CLIENT_TOKENS = {
     "a REST endpoint": re.compile(r"rest/api/"),
@@ -64,6 +71,57 @@ CLIENT_TOKENS = {
 }
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
+
+# ---- the endpoint and credential fences, repository-wide (Story 40.5 AC5, AC6) -----------------------------
+# `check_client` above is the strictest scan this file runs and it has NO exemptions, but it reads only the
+# `ma-atlassian` module. The reduction can come back anywhere a skill or the installer code of this repository
+# ships text, so these two scans read the whole of what ships, with the handful of files that must say a banned
+# token enumerated one by one below.
+#
+# Scope. `skills/` is the shipped skill content and `tools/` is this repository's installer and gate code --
+# the two things AC5 names. `.github/` is deliberately NOT scanned: a workflow is neither, and the one `curl`
+# in it downloads the pinned uv release. Nothing else in the repository holds shipped text.
+SHIPPED_SCAN = (Path("skills"), Path("tools"), Path("README.md"))
+
+# A host, a placeholder or a variable in front of `/rest/`; `rest/api/` on its own is already banned above.
+_SITE = r"[A-Za-z0-9_.<>{}$()%-]+"
+# A curl aimed at a SITE. `curl` with no target is prose ("a curl call"), and a curl at localhost is a
+# container probe of the Docker skills, not an Atlassian client; both stay legal. A curl at any other host,
+# or at a variable or a placeholder, is the thing P5-12.1 removed.
+_LOCAL = r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)"
+ENDPOINT_TOKENS = {
+    "a REST endpoint": re.compile(r"rest/api/"),
+    "a <site>/rest/ path": re.compile(_SITE + r"/rest/"),
+    # `curl` then its flags then its TARGET. Modelled on the command's shape rather than on "the word curl
+    # appears somewhere on the line", because prose that merely names a curl call ("no file holds a curl
+    # call") is not a client, and this repository's README says exactly that about this fence.
+    "a curl aimed at a site": re.compile(
+        r"\bcurl\s+(?:-{1,2}[A-Za-z][\w-]*\s+|\d+\s+)*[\"']?"
+        r"(?:https?://(?!" + _LOCAL + r")[A-Za-z0-9_.<>{}$%-]|[$<{][A-Za-z_])",
+    ),
+    "an HTTP method used as a call": re.compile(
+        r"(?:\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?://|/[A-Za-z<{])|-X\s+(?:GET|POST|PUT|PATCH|DELETE)\b)",
+    ),
+}
+CREDENTIAL_TOKENS = {
+    "a Jira credential variable": re.compile(r"JIRA_PERSONAL_TOKEN"),
+    "a Confluence credential variable": re.compile(r"CONFLUENCE_PERSONAL_TOKEN"),
+    "a bearer header": re.compile(r"Authorization:\s*Bearer", re.IGNORECASE),
+    "a basic-authentication clause": re.compile(r"Authorization:\s*Basic|\bbasic[\s-]auth|\bcurl\s+(?:-\w+\s+)*-u\b",
+                                                re.IGNORECASE),
+}
+# Exempt by PATH, with the reason, never by directory (D3): each of these has to be able to say the token, and
+# "skip tools/" would hide the leak the fence exists to catch. The repository's own README is not exempt -- it
+# describes the fences in prose, which is why the patterns above require a target and not a bare word.
+SHIPPED_EXEMPT = {
+    THIS: "this file, which names the endpoints and the credentials in order to ban them",
+    Path("tools/test_bind.py"):
+        "the bind fence's `no-credentials` case, which names the tokens it refuses to find in bind's output",
+    Path("tools/test_jira_verbs.py"):
+        "the verb-record fence, which re-inserts a REST call and a credential clause as its mutants",
+    Path("tools/test_jira_starter.py"):
+        "the store-starter fence, whose mutants re-insert a REST call into the `setup` verb",
+}
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import retired_answers  # noqa: E402  (tools/retired_answers.py: what the product removed, declared once)
@@ -203,6 +261,40 @@ def check_client(root: Path) -> list[str]:
     return found
 
 
+def shipped_files(root: Path):
+    """Every shipped skill file and every installer / gate tool, the enumerated exemptions left out."""
+    for top in SHIPPED_SCAN:
+        target = root / top
+        if target.is_file():
+            candidates = [target]
+        else:
+            candidates = list(files(target))
+        for path in candidates:
+            if path.relative_to(root) not in SHIPPED_EXEMPT:
+                yield path
+
+
+def _scan_shipped(root: Path, tag: str, tokens: dict[str, re.Pattern]) -> list[str]:
+    found = []
+    for path in shipped_files(root):
+        text = text_of(path)
+        if text is None:
+            continue
+        rel = path.relative_to(root).as_posix()
+        for what, pattern in tokens.items():
+            for n in lines_with(text, pattern):
+                found.append(f"{tag}: {rel}:{n} holds {what}")
+    return found
+
+
+def check_endpoints(root: Path) -> list[str]:
+    return _scan_shipped(root, "endpoints", ENDPOINT_TOKENS)
+
+
+def check_credentials(root: Path) -> list[str]:
+    return _scan_shipped(root, "credentials", CREDENTIAL_TOKENS)
+
+
 def publish_engine(root: Path) -> str:
     """The VALUE bind writes, read through TOML: a comment in the file can never satisfy a check on it."""
     data = tomllib.loads((root / TARGETS).read_text(encoding="utf-8"))
@@ -237,6 +329,8 @@ def check_republish(root: Path) -> list[str]:
 CHECKS = {
     "references": check_references,
     "client": check_client,
+    "endpoints": check_endpoints,
+    "credentials": check_credentials,
     "page rules": check_page_rules,
     "re-publish": check_republish,
     "answers": check_answers,
@@ -282,6 +376,29 @@ MUTANTS = {
     "reference in bind-targets": ("references", TARGETS, lambda t: t + f"\n# run {DELETED[0]}\n"),
     "reference in a tool": ("references", Path("tools/install_test.py"), lambda t: t + f"\n# {DELETED[1]}\n"),
     "reference in README": ("references", Path("README.md"), lambda t: t + f"\n{DELETED[2]}\n"),
+    "jira mock back in a tool": ("references", Path("tools/sweep.py"), lambda t: t + "\n# tools/jira_dc_mock.py\n"),
+    "confluence mock back in a skill": ("references", VERBS, lambda t: t + "\nrun confluence_dc_mock.py first\n"),
+    "engine test back in CI": ("references", Path(".github/workflows/ci.yml"),
+                               lambda t: t + "\n# uv run tools/test_confluence_engine.py\n"),
+    # AC5: the endpoint fence, over the whole of what ships, outside the ma-atlassian module `client` reads.
+    "endpoint in another module's skill": ("endpoints", Path("skills/ma-knowledge-atlas/SKILL.md"),
+                                           lambda t: t + "\nRead <site>/rest/api/content/123\n"),
+    "endpoint only in a comment of a tool": ("endpoints", Path("tools/check_names.py"),
+                                             lambda t: t + "\n# fetch https://wiki.example.test/rest/api/space\n"),
+    "site-aimed curl in a skill": ("endpoints", Path("skills/ma-atlassian-confluence-plan/SKILL.md"),
+                                   lambda t: t + "\n`curl -sS https://wiki.example.test/page`\n"),
+    "curl at a variable site": ("endpoints", Path("README.md"), lambda t: t + '\ncurl -sS "$CONFLUENCE_URL"\n'),
+    "http method used as a call": ("endpoints", Path("skills/ma-atlassian-bind/SKILL.md"),
+                                   lambda t: t + "\nPOST https://wiki.example.test/page\n"),
+    "curl -X POST": ("endpoints", Path("tools/package-map.toml"), lambda t: t + "\n# curl -X POST -d @body\n"),
+    # AC6: the credential fence, same scope.
+    "jira token in another module": ("credentials", Path("skills/ma-ops-dev-epic/SKILL.md"),
+                                     lambda t: t + "\nexport JIRA_PERSONAL_TOKEN=...\n"),
+    "basic auth clause": ("credentials", Path("skills/ma-atlassian-bind/SKILL.md"),
+                          lambda t: t + "\nFall back to basic auth when the token is absent.\n"),
+    "basic authorization header": ("credentials", Path("README.md"),
+                                   lambda t: t + "\nAuthorization: Basic <base64>\n"),
+    "curl -u": ("credentials", Path("tools/check_names.py"), lambda t: t + '\n# curl -sS -u "$USER:$PAT" <site>\n'),
     "endpoint in verb record": ("client", VERBS, lambda t: t + "\nGET <site>/rest/api/content\n"),
     "confluence token": ("client", VERBS, lambda t: t + "\nexport CONFLUENCE_PERSONAL_TOKEN=x\n"),
     "jira token in a member": ("client", PLAN, lambda t: t + "\nset JIRA_PERSONAL_TOKEN first\n"),
