@@ -199,12 +199,53 @@ def check_texts(repo: Path) -> list[str]:
     return problems
 
 
+UPSTREAM_REPO = "github:bmad-code-org/BMAD-METHOD/skills"
+
+
+def check_sources(repo: Path) -> list[str]:
+    """Every `required_skills` source names the GROUP FOLDER the pinned tree keeps that skill in.
+
+    Before v7.2.0 every upstream skill sat directly under `skills/`, so one repository-level source served
+    all of them. At the pin they are grouped: `bmad` is in `core-tools`, `bmad-agent-po` and `bmad-build` are
+    in `method` (Story 36.7 finding L2, 40.4 D7). A record that still says `.../skills` points the Skills CLI
+    at a folder that holds the groups, not the skill, so the installer would fetch nothing. The folder is read
+    from `bmad_tree.HOME`, never spelled here, so this check and the resolver cannot drift apart.
+    """
+    problems = []
+    for record in sorted(repo.glob("skills/bmod-*/bmod.toml")):
+        rel = record.relative_to(repo).as_posix()
+        try:
+            data = tomllib.loads(read(record))
+        except (OSError, tomllib.TOMLDecodeError) as error:
+            problems.append(f"{rel}: cannot be read as TOML ({error})")
+            continue
+        for entry in data.get("bmod", {}).get("required_skills", []) or []:
+            if not isinstance(entry, dict):
+                problems.append(f"{rel}: a required_skills entry is not a table")
+                continue
+            name, source = entry.get("skill"), entry.get("source")
+            if not isinstance(name, str) or not isinstance(source, str):
+                problems.append(f"{rel}: a required_skills entry has no skill name or no source")
+                continue
+            if not source.startswith(UPSTREAM_REPO):
+                continue  # not an upstream skill: whoever owns that source owns its layout
+            group = bmad_tree.HOME.get(name)
+            if group is None:
+                problems.append(f"{rel}: required skill {name!r} is not in bmad_tree.HOME, so this repository "
+                                "cannot say where the pinned tree keeps it; add it there first")
+            elif source != f"{UPSTREAM_REPO}/{group}":
+                problems.append(f"{rel}: required skill {name!r} has source {source!r}; at the pin it lives in "
+                                f"skills/{group}/, so the source must be {UPSTREAM_REPO}/{group!r}".replace("'", ""))
+    return problems
+
+
 CHECKS = {
     "pin": (check_pin, "BMAD_CORE is the v7.2.0 commit"),
     "old-pin": (check_old_pin, "no file under .github/, tools/, skills/, references/ names the pre-GA pin"),
     "flat-paths": (check_flat_paths, "no workflow or tool reads the upstream tree by the flat layout"),
     "slot-set": (check_slot_set, "bind-targets.toml is exactly the nine slots of P5-13.2; on_complete unbound"),
     "texts": (check_texts, "[vars] and [text] byte-identical to the conditional texts of Story 40.3"),
+    "sources": (check_sources, "every required_skills source names the group folder the pin keeps that skill in"),
 }
 
 
@@ -233,7 +274,17 @@ DUP = '\n[[slot]]\nskill = "bmad-build"\ntable = "workflow"\nkey = "activation_s
 T = TARGETS.as_posix()
 
 # (name, mutation, the check that must fail)
+REC = "skills/bmod-ma-atlassian/bmod.toml"
+
 MUTANTS = (
+    ("required_skills source back to the flat repository folder",
+     _replace(REC, 'skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills/method"',
+              'skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills"'), "sources"),
+    ("bmad taken from the method folder",
+     _replace(REC, 'skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools"',
+              'skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/method"'), "sources"),
+    ("a required skill this repository cannot place",
+     _replace(REC, 'skill = "bmad-build", source', 'skill = "bmad-elsewhere", source'), "sources"),
     ("pin back to the pre-GA commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PIN}"), "pin"),
     ("pin given as the tag", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", "BMAD_CORE: v7.2.0"), "pin"),
     ("old SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PIN}\n"), "old-pin"),

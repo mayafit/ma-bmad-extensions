@@ -46,9 +46,9 @@ skills = [
 ]
 # Upstream skills the members rely on: `bmad` core, Sofia's ticket tree (`tickets.py`) and the build pipeline.
 required_skills = [
-  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills" },
-  { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills" },
-  { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills" },
+  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
+  { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
+  { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
 ]
 # Members of `ma-standards` that `ma-ops-dev-epic` uses when installed (worktrees, self-review) and that
 # `cyber-vulnerability-scan` delegates the language scans to; absent, each skill says so and runs without that

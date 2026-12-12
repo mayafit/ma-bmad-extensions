@@ -6,7 +6,7 @@
 
 A scratch project gets the pinned `core-tools` and `method` skills (the member lists read from the tree's
 records, copied, not installed through the Skills CLI) and this repository's `ma-atlassian` record and members,
-then `setup.py --module-answers` writes the nine answers. Each case runs on a fresh copy of that project's
+then `setup.py --module-answers` writes the five answers of FR300. Each case runs on a fresh copy of that project's
 `_bmad/` against the copied skills, and calls `bind.main()` in process (the resolver and `resolve_config.py`
 still run as `uv run --no-cache` subprocesses, as in a real run). The store starter is the shipped one,
 `skills/ma-atlassian-bind/config/jira-onprem-ticketing.toml` (Story 38.2), unless `--starter FILE` names
@@ -72,12 +72,12 @@ CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan", "ma-atlassian-confluence-record-root-page")
 NO_WORKFLOW = ("bmad-facilitate",)  # the one bind target without a workflow.md at BMAD v7.2.0 (P5-13.4)
 SLOTS = 9  # Decision P5-13.2: nine slots on six skills
+# The five questions of FR300 (Decision P5-12.6), as `bmod-ma-atlassian/bmod.toml` declares them since Story
+# 40.4. Four more were asked before it -- two sites and two MCP server names -- and the setup below answers
+# exactly what the record lists, so a question re-added to the record would make this dict incomplete and the
+# run fail rather than pass quietly.
 ANSWERS = {
-    "jira_site": "https://jira.example.test",
     "jira_project_key": "SHOP",
-    "jira_mcp_server": "",
-    "confluence_site": "https://wiki.example.test",
-    "confluence_mcp_server": "corp-confluence",
     "planning_space": "PLAN",
     "planning_root_page": "",
     "tickets_space": "",
@@ -420,7 +420,7 @@ def c_fresh(r: Runner) -> None:
     po = custom(p, "bmad-agent-po.toml").read_text(encoding="utf-8")
     # Sofia's facts point at the store's identity rule (the starter's [tickets] access) instead of copying it
     assert "-k tickets.access" in po and "currentUser()" not in po and "currentUser()" in data["tickets"]["access"], po
-    assert ANSWERS["jira_project_key"] in po and ANSWERS["confluence_mcp_server"] not in po
+    assert ANSWERS["jira_project_key"] in po and "mcp_server" not in po
     assert "{project-root}" in po and "{planning_root}" not in po and "{tickets_space}" not in po
 
 
@@ -562,37 +562,51 @@ def c_unbind(r: Runner) -> None:
     created = {f"{s['skill']}.toml" for s in table_slots()} - set(originals)
     for name in created:
         assert not custom(p, name).exists(), f"{name}, created by bind, not deleted by unbind"
-    assert custom(p, "config.user.toml").exists(), "unbind touched a file it never wrote"
+    # Story 40.4 AC2: all five questions are team-scoped, so setup writes no `config.user.toml` on this
+    # module's behalf -- the scratch project is answered through `setup.py --module-answers` and the file is
+    # simply never created. Neither bind nor unbind may create one, and a personal layer a USER wrote must
+    # survive unbind untouched, which is what the file below checks (it is never bind's to remove).
+    assert not custom(p, "config.user.toml").exists(), "a user-scoped answer file exists; the module declares none"
+    mine = custom(p, "bmad-build.user.toml")
+    mine.write_bytes(b"[workflow]\nmine = 1\n")
     code, out = r.call("unbind", p)
     assert code == 0 and out[-1].endswith("nothing was bound"), out
+    assert mine.read_bytes() == b"[workflow]\nmine = 1\n", "unbind touched a personal layer it never wrote"
+    assert not custom(p, "config.user.toml").exists(), "unbind created a user-scoped answer file"
 
 
 def c_status(r: Runner) -> None:
     p = r.w.project()
     code, out = r.call("status", p)
     assert code == 0, out
-    # AC9: the five questions of FR300. No destination line names a site -- the MCP server carries it -- and
-    # neither jira_site nor confluence_site is a required answer, whether or not Story 40.4 has deleted them.
+    # AC9 of Story 40.4: the five questions of FR300. No destination line names a site -- the MCP server
+    # carries it -- and the only required answers are `jira_project_key` and `planning_space`.
     assert out[0] == "destination planning: space PLAN, root page (empty: a page named for the project)", out[0]
     assert out[1].startswith("destination tickets: space PLAN (empty: the planning space)"), out[1]
     assert not any("site http" in l for l in out), out
     assert len(slot_lines(out, "unbound")) == SLOTS and out[-1].startswith("status: unbound"), out
-    set_team_answers(p, planning_space="", jira_site="", confluence_site="")
+    set_team_answers(p, planning_space="")
     code, out = r.call("status", p)
     assert "unbound: missing answer planning_space" in out, out
-    assert not any("missing answer jira_site" in l or "missing answer confluence_site" in l for l in out), out
+    missing = [l for l in out if l.startswith("unbound: missing answer ")]
+    assert missing == ["unbound: missing answer planning_space"], missing
     code, out = r.call("bind", p)
     assert code == 2 and "unbound: missing answer planning_space" in out, out
     assert not custom(p, "bmad-facilitate.toml").exists(), "bind wrote with a required answer empty"
-    # the two sites stay empty from here: bind and status must work without them
-    set_team_answers(p, jira_site="", confluence_site="", tickets_space="TIX", tickets_root_page="Tickets home")
+    # the other required answer, alone: each of the two refuses on its own and names only itself
+    set_team_answers(p, jira_project_key="")
+    code, out = r.call("status", p)
+    assert [l for l in out if l.startswith("unbound: missing answer ")] == ["unbound: missing answer jira_project_key"], out
+    code, out = r.call("bind", p)
+    assert code == 2 and not custom(p, "bmad-facilitate.toml").exists(), out
+    set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets home")
     assert r.call("bind", p)[0] == 0
     code, out = r.call("status", p)
     assert out[1] == "destination tickets: space TIX, root page Tickets home", out[1]
     assert out[-1] == "status: bound", out
     build = custom(p, "bmad-build.toml").read_text(encoding="utf-8")
     assert "space TIX, under the page \\\"Tickets home\\\"" in build and "space PLAN" not in build, build
-    set_team_answers(p, jira_site="", confluence_site="", tickets_space="TIX", tickets_root_page="Tickets archive")
+    set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets archive")
     code, out = r.call("status", p)
     # every slot that names the tickets destination; the planning slots and Sofia's facts do not
     assert len(slot_lines(out, "outdated")) == SLOTS - 3 and any(l.startswith("bmad-agent-po [agent] persistent_facts: bound") for l in out), out
@@ -701,7 +715,9 @@ def c_validator(r: Runner) -> None:
     assert r.call("bind", p)[0] == 0
     result = validator(r.w, p)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 8 override file(s), 0 finding(s)", result.stdout
+    # seven: one per bound skill (six at BMAD v7.2.0) and the store file. There is no `config.user.toml`
+    # any more -- the module declares no user-scoped question (Story 40.4 AC2).
+    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 7 override file(s), 0 finding(s)", result.stdout
     # AC8: the validator reaches every one of the six written files, not just the directory -- the written file
     # is what the agent reads, and `bmad-facilitate` has no workflow.md for render_skill.py to halt on. The
     # report is read per file: each target's `<skill>.toml` is an override the validator opened, it holds the
@@ -741,11 +757,11 @@ def c_no_jira_store(r: Runner) -> None:
     tools -- writes no store file, and no file under `_bmad/custom/` holds a Jira URL, a `rest/api/` path or a
     credential variable name; status reports the absent store file as a normal state; `unbind` still removes the
     store keys an earlier `bind --jira-store` wrote, with or without the flag."""
-    # No exemption is left: Story 40.3 rewrote the texts, and `jira_maps` no longer names {jira_site}. The
+    # No exemption is left: Story 40.3 rewrote the texts, and no text names a site placeholder any more. The
     # mechanism stays so a future text that needs one declares it by name rather than by directory.
     exempt_texts: dict[str, str] = {}
     banned = (
-        ("a Jira URL", re.compile(re.escape(ANSWERS["jira_site"]) + r"|https?://[^\s\"'<>`]*jira[^\s\"'<>`]*", re.I)),
+        ("a Jira URL", re.compile(r"https?://[^\s\"'<>`]*jira[^\s\"'<>`]*", re.I)),
         ("a rest/api/ path", re.compile(r"rest/api/", re.I)),
         ("a credential variable name", re.compile(r"\b[A-Z][A-Z0-9]*_(?:PERSONAL_)?(?:TOKEN|PAT|PASSWORD|SECRET)\b")),
     )

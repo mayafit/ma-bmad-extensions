@@ -1,0 +1,97 @@
+# The ma-atlassian module's second migration: a project bound under the Epic 38 shape, carried forward to the
+# five config questions of FR300 (Decision P5-12.6, P5-12.8). `bmad migrate` runs a module's `migration-<n>.toml`
+# files in `<n>` order, so this one runs after `migration-1.toml` (the 3.x binding migration): a 3.x project
+# migrated today passes through migration-1 first and reaches this one already holding the five answers, with
+# nothing for it to do. One script does the deterministic part; this file tells the agent when to run it and
+# what to check.
+
+[migration]
+module = "ma-atlassian"
+from = "4.0.0-beta.1"
+to = "4.0.0"
+title = "Drop the four config answers the Atlassian MCP server makes unnecessary, and the overrides they filled"
+summary = "The module asked nine config questions and asks five. `jira_site`, `jira_mcp_server`, `confluence_site` and `confluence_mcp_server` are gone: an Atlassian MCP server holds the instance, its address and its credentials, and no answer of this module may hold an endpoint. This migration deletes those four answers from `_bmad/config.toml` and `_bmad/custom/config.user.toml`, removes the store overrides they filled, re-runs `ma-atlassian-bind bind` (which rewrites every override still bound and clears the ma-atlassian lines left in the five skills BMAD v7.2.0 removed), and reports. Every file it changes is backed up first; every other byte of every file it touches is kept."
+
+# Read-only signals. Any one makes this migration worth offering.
+detect = """
+- `_bmad/config.toml` or `_bmad/custom/config.user.toml` holds `jira_site`, `jira_mcp_server`, `confluence_site`
+  or `confluence_mcp_server` under `[modules.ma-atlassian]`, or
+- `_bmad/custom/ticketing-store-config.toml` holds a `# ma-atlassian:start tickets.site` or
+  `# ma-atlassian:start tickets.mcp_server` marker line, or
+- a `_bmad/custom/<skill>.toml` holds `# ma-atlassian:start` for a skill the pinned BMAD no longer ships
+  (`bmad-prd`, `bmad-architecture`, `bmad-ux`, `bmad-product-brief`, `bmad-prfaq`).
+It applies only when the `ma-atlassian` module is installed (its record `bmod-ma-atlassian` and the member
+`ma-atlassian-bind` are in the skills folder); otherwise say so, point at installing the module, and stop.
+A project that shows none of these signals is not an Epic 38 project: the script says so and writes nothing.
+"""
+
+# What the migration moves toward. `<root>` is `{output_folder}` from the BMad config.
+target = """
+<project-root>/.mv7/<run>/                      # the backup folder: a short name, so a backup path fits MAX_PATH on Windows whenever its source does
+<project-root>/_bmad/
+  config.toml                                   # the four removed answers gone from [modules.ma-atlassian]; every other byte kept
+  custom/config.user.toml                       # the same; the module is now entirely team-scoped and writes nothing here
+  custom/ticketing-store-config.toml            # the tickets.site and tickets.mcp_server overrides gone
+  custom/<skill>.toml                           # every slot still a target rewritten by bind; a removed skill's ma-atlassian lines gone
+<root>/migration-v6-v7/ma-atlassian-migration-2.md   # the report
+"""
+
+precautions = """
+- Nothing changes before the plan is approved. The only run before approval is the script's `--dry-run`, which writes no file.
+- The script backs up every file it changes under `<project-root>/.mv7/<run>/` before it is written, removes
+  only the four answer lines and only the lines between `# ma-atlassian:start` and `# ma-atlassian:end`, and
+  keeps every other byte of the file, line endings included.
+- A file whose ma-atlassian markers are damaged, or that is not UTF-8, is left unchanged and reported; the user
+  repairs it and runs the migration again.
+- `bind` runs only when something was found to migrate. On a project that was never bound under the Epic 38
+  shape a bind would be a first binding, not a migration, so nothing runs and nothing is written.
+- A second run finds nothing, writes nothing — the first run's report included — and prints
+  `nothing changed (already migrated)`.
+- When the project is under git, commit after the script ran; never push.
+"""
+
+guide = """
+## Sequence
+
+1. Confirm the module is installed: the skills folder that holds `bmad` also holds `bmod-ma-atlassian` and
+   `ma-atlassian-bind`. Call that folder `<skills>`.
+2. Preview: `uv run --no-cache <skills>/ma-atlassian-bind/scripts/migrate_answers.py --project-root {project-root} --skills-root <skills> --dry-run`.
+   It prints every answer it would delete, every store override it would remove, every `_bmad/custom/<skill>.toml`
+   whose skill the pinned BMAD no longer ships, and every file it refuses. Show that to the user as the plan and
+   wait for approval. `nothing to migrate` or `nothing changed (already migrated)` ends the migration here.
+3. Run: the same command without `--dry-run`. The script deletes the answers, removes the store overrides, runs
+   `ma-atlassian-bind bind`, and writes the report `<root>/migration-v6-v7/ma-atlassian-migration-2.md`.
+4. Run every `checklist` item and record its result in the report's `## Verification` section. Fix and recheck a
+   failure, or report it; never skip one.
+5. Report: the answers deleted, the overrides removed, the bind result (explain `collision`, `slot missing` and
+   `refused` lines as `ma-atlassian-bind` does), the report path, and the backup folder (the user's to delete
+   once satisfied).
+
+## Exit codes
+
+0 done, nothing to migrate, or already migrated; 1 work left undone (a file refused for damaged markers, or
+bind reported a problem; the report says which); 2 a prerequisite is missing (no BMad setup, no `uv`, the
+module not installed).
+
+## What the script removes, and what it does not
+
+- The four answers, by key, from `[modules.ma-atlassian]` in `_bmad/config.toml` and `_bmad/custom/config.user.toml`.
+  Nothing else in either file is read or written.
+- The `tickets.site` and `tickets.mcp_server` marker pairs of the store file. No slot of the bind target table
+  walks them any more, so `bind` alone would leave them where they are.
+- Nothing else. The overrides of a slot that is still a target are rewritten by `bind`, not by this script, and
+  the ma-atlassian lines of a skill BMAD v7.2.0 removed are cleared by `bind` too (it removes them byte for
+  byte, and deletes a file that was bind's alone). This script backs those files up before `bind` runs, so the
+  user can compare each one with its backup, and names each in the report.
+"""
+
+# Verification. Every item is checked and its result recorded; an item that cannot be checked is reported as such.
+checklist = [
+  "`uv run --no-cache {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key modules.ma-atlassian.jira_project_key --key modules.ma-atlassian.planning_space --key modules.ma-atlassian.planning_root_page --key modules.ma-atlassian.tickets_space --key modules.ma-atlassian.tickets_root_page` returns the five answers the project had, unchanged by this migration.",
+  "Neither `_bmad/config.toml` nor `_bmad/custom/config.user.toml` holds `jira_site`, `jira_mcp_server`, `confluence_site` or `confluence_mcp_server` any more, and no other key of either file changed.",
+  "No `_bmad/custom/*.toml` holds a `# ma-atlassian:start tickets.site` or `# ma-atlassian:start tickets.mcp_server` line, and no `_bmad/custom/<skill>.toml` of a skill the pinned BMAD no longer ships holds a `# ma-atlassian:start` line, except a file the report lists as refused.",
+  "Every file the script changed has a copy in `.mv7/<run>/` listed in its `index.txt`; comparing each copy with the file shows only the expected lines removed or rewritten, every other byte identical, line endings included.",
+  "`uv run --no-cache <skills>/ma-atlassian-bind/scripts/bind.py status --project-root {project-root}` ends with `status: bound`, or the report explains each line that is not bound.",
+  "A second run of the script prints `nothing changed (already migrated)` and changes no file (compare `git status` before and after).",
+  "The report lists every answer removed, every store override removed, every removed skill's override file, the bind output, and the backup folder.",
+]

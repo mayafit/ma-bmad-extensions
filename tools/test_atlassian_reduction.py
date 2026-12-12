@@ -2,9 +2,10 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""The Confluence engine stays gone (Story 40.2; FR290; Decisions P5-12.1, P5-12.5).
+"""The Confluence engine stays gone, and the four deleted answers stay deleted (Stories 40.2 and 40.4; FR290,
+FR300; Decisions P5-12.1, P5-12.5, P5-12.6).
 
-Four checks over the files as they ship, each with source mutants under `--mutants`:
+Five checks over the files as they ship, each with source mutants under `--mutants`:
 
   references   no file of the repository names one of the three deleted engine scripts (AC1, AC7). The scan
                reads raw text, comments included: a comment naming a deleted script is a stale reference too.
@@ -15,6 +16,17 @@ Four checks over the files as they ship, each with source mutants under `--mutan
   page rules   the page rules the deleted page tree held are stated as instructions, in the plan skill's workflow
                and in the `publish_engine` text bind writes (AC5).
   re-publish   the statement that a re-publish updates every document page is where a user reads it (AC6).
+  answers      no file under `skills/` or `tools/` names `jira_site`, `jira_mcp_server`, `confluence_site` or
+               `confluence_mcp_server`, the four answers Story 40.4 deleted (40.4 AC4; Decision P5-12.6). Raw
+               text again, comments included: a comment that still tells a reader to answer `confluence_site`
+               is the defect this check is for. The exemptions are five FILES, each named below with the
+               reason it must say the word -- never a directory, because "skip the migration folder" would
+               hide a real leak in the migration folder (40.4 D2). The other fences of this repository that
+               govern these keys read `tools/retired_answers.py` instead of spelling them, which is what keeps
+               the list at the migration, its script, its test, that declaration, and this file. The
+               installer half of the fence lives in
+               `ma-agents` (`test/atlassian-removed-answers.test.js`): the key names span two repositories
+               and so does the fence.
 
 The two presence checks read the instruction text itself, never a comment: `publish_engine` is read as a TOML
 VALUE (bind-targets.toml's own header comment names it), and the workflow and verb record are Markdown with any
@@ -52,6 +64,46 @@ CLIENT_TOKENS = {
 }
 
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv"}
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import retired_answers  # noqa: E402  (tools/retired_answers.py: what the product removed, declared once)
+
+# ---- the answers check (Story 40.4 AC4) -------------------------------------------------------------------
+# The four answers FR300 / Decision P5-12.6 deleted. A word boundary on each side, so a longer key that merely
+# contains one (there is none today) would not be mistaken for it, and `jira_sites` would not pass either.
+REMOVED_ANSWERS = retired_answers.RETIRED_ANSWERS
+ANSWER_SCAN = (Path("skills"), Path("tools"))
+# Exempt by PATH, with the reason. Each of these has to be able to say the key; nothing else does.
+ANSWER_EXEMPT = {
+    Path("skills/bmod-ma-atlassian/migration-2.toml"):
+        "the migration that removes the four answers: it names each one it removes",
+    Path("skills/ma-atlassian-bind/scripts/migrate_answers.py"):
+        "that migration's script: it deletes the four by key",
+    Path("tools/test_migrate_answers.py"):
+        "that migration's test: its Epic 38 fixtures hold the four answers the migration must remove",
+    Path("tools/retired_answers.py"):
+        "the one declaration of what the product removed, which tools/sweep.py and tools/test_jira_starter.py "
+        "import so that no other fence of this repository has to spell the keys",
+    THIS:
+        "this file, which names them to ban them",
+}
+
+
+def check_answers(root: Path) -> list[str]:
+    found = []
+    pattern = re.compile(r"\b(" + "|".join(re.escape(k) for k in REMOVED_ANSWERS) + r")\b")
+    for top in ANSWER_SCAN:
+        for path in files(root / top):
+            rel = path.relative_to(root)
+            if rel in ANSWER_EXEMPT:
+                continue
+            text = text_of(path)
+            if text is None:
+                continue
+            for n in lines_with(text, pattern):
+                found.append(f"answers: {rel.as_posix()}:{n} names an answer FR300 deleted")
+    return found
+
 
 PLAN = Path("skills/ma-atlassian-confluence-plan/workflow.md")
 TARGETS = Path("skills/ma-atlassian-bind/references/bind-targets.toml")
@@ -187,6 +239,7 @@ CHECKS = {
     "client": check_client,
     "page rules": check_page_rules,
     "re-publish": check_republish,
+    "answers": check_answers,
 }
 
 
@@ -245,6 +298,15 @@ MUTANTS = {
                                 lambda t: set_engine(t, lambda v: v.replace("updates every document page", "may update pages"))),
     "comment-only": ("re-publish", TARGETS, _comment_only),
     "plan drops re-publish": ("re-publish", PLAN, lambda t: t.replace("rewrites every document page", "may rewrite pages")),
+    "removed answer back in the record": ("answers", Path("skills/bmod-ma-atlassian/bmod.toml"),
+                                          lambda t: t + '\n[[bmod.config_questions]]\nkey = "confluence_site"\n'),
+    "removed answer back in bind.py": ("answers", Path("skills/ma-atlassian-bind/scripts/bind.py"),
+                                       lambda t: t.replace('    "jira_project_key",', '    "jira_site", "jira_project_key",')),
+    "removed answer in a comment of migration-1": ("answers", Path("skills/bmod-ma-atlassian/migration-1.toml"),
+                                                   lambda t: t + "\n# ask the user for confluence_site\n"),
+    "removed answer in a tool": ("answers", Path("tools/test_bind.py"), lambda t: t + '\n# jira_mcp_server\n'),
+    "removed answer spelled in a fence instead of imported": ("answers", Path("tools/sweep.py"),
+                                                              lambda t: t + '\nRETIRED = {"confluence_site"}\n'),
 }
 
 

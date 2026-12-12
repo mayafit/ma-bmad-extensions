@@ -80,6 +80,44 @@ def cases() -> list[tuple[str, Callable[[Path], None], str | None, bool]]:
     def m_tracker_in_migration(copy: Path) -> None:
         append(skills(copy) / "bmod-ma-ops" / "migration-1.toml", "\n# also reads sprint-status.yaml and my-next-issue data\n")
 
+    # A migration of ANOTHER module, which names none of these today: appending to it proves the exemption,
+    # not the file's own contents. The paired mutant appends the identical text to a script that is not a
+    # migration. The key and the skill named are not among the four answers FR300 deleted and the five skills
+    # Decision P5-13.2 names, so these lines do not trip the narrower fence of tools/test_atlassian_reduction.py.
+    MIGRATION = ("bmod-ma-ops", "migration-1.toml")
+    PLAIN = ("ma-atlassian-bind", "scripts", "bind.py")
+
+    def m_user_file_in_migration(copy: Path) -> None:
+        append(skills(copy).joinpath(*MIGRATION), "\n# also clears _bmad/custom/config.user.toml\n")
+
+    def m_user_file_in_script(copy: Path) -> None:
+        append(skills(copy).joinpath(*PLAIN), "\n# also reads _bmad/custom/config.user.toml\n")
+
+    # Taken from the declaration the rule itself reads, never spelled here: this file is not one of the
+    # places `tools/test_atlassian_reduction.py` lets a retired answer be named.
+    RETIRED_KEY = "modules.{}.{}".format(*sorted(sweep.RETIRED_MODULE_KEYS)[0])
+    INVENTED_KEY = "modules.ma-atlassian.gone_in_4_0"       # on no list: a typo inside a migration
+    RETIRED_SKILL = sorted(sweep.RETIRED_UPSTREAM_SKILLS)[0]
+    INVENTED_SKILL = "bmad-nope"                            # on no list
+
+    def m_dead_key_in_migration(copy: Path) -> None:
+        append(skills(copy).joinpath(*MIGRATION), f"\n# removes `{RETIRED_KEY}`\n")
+
+    def m_dead_key_in_skill(copy: Path) -> None:
+        append(skills(copy).joinpath(*PLAIN), f"\n# reads `{RETIRED_KEY}`\n")
+
+    def m_invented_key_in_migration(copy: Path) -> None:
+        append(skills(copy).joinpath(*MIGRATION), f"\n# removes `{INVENTED_KEY}`\n")
+
+    def m_removed_skill_in_migration(copy: Path) -> None:
+        append(skills(copy).joinpath(*MIGRATION), f"\n# clears the override left in {RETIRED_SKILL}\n")
+
+    def m_removed_skill_in_skill(copy: Path) -> None:
+        append(skills(copy).joinpath(*PLAIN), f"\n# binds {RETIRED_SKILL}\n")
+
+    def m_invented_skill_in_migration(copy: Path) -> None:
+        append(skills(copy).joinpath(*MIGRATION), f"\n# clears the override left in {INVENTED_SKILL}\n")
+
     def m_layout_in_js_migration(copy: Path) -> None:
         append(skills(copy) / "ma-atlassian-bind" / "scripts" / "migrate_binding.js", "\n// reads project-layout.yaml and MA-AGENTS-START blocks\n")
 
@@ -114,6 +152,16 @@ def cases() -> list[tuple[str, Callable[[Path], None], str | None, bool]]:
         ("an undefined key `core.user_name`", m_undefined_core_key, "config-reads", False),
         ("a `my-next-issue` mention", m_sprint_skill, "sprint-skills", False),
         ("a `sprint-status.yaml` mention outside a migration", m_tracker, "v6-files", False),
+        # Story 40.4 widened the migration exemption to three more halves. Each control below is the thing a
+        # migration must be able to say; each paired mutant is the same text in a file that is not a migration.
+        ("control: `_bmad/custom/config.user.toml` inside a migration-<n>.toml stays allowed", m_user_file_in_migration, None, False),
+        ("a `config.user.toml` mention in a script that is not a migration", m_user_file_in_script, "config-reads", False),
+        ("control: a RETIRED `modules.ma-atlassian.<key>` inside a migration stays allowed", m_dead_key_in_migration, None, False),
+        ("a retired `modules.ma-atlassian.<key>` in a skill that is not a migration", m_dead_key_in_skill, "config-reads", True),
+        ("a key on no list, inside a migration (the exemption is a named set, not a free pass)", m_invented_key_in_migration, "config-reads", False),
+        ("control: a RETIRED upstream skill, named inside a migration, stays allowed", m_removed_skill_in_migration, None, True),
+        ("a retired upstream skill, named outside a migration", m_removed_skill_in_skill, "cross-module", True),
+        ("an upstream name on no list, inside a migration", m_invented_skill_in_migration, "cross-module", True),
         ("control: `sprint-status.yaml` and a sprint skill inside migration-1.toml stay allowed", m_tracker_in_migration, None, False),
         ("control: `sprint-status.yaml` inside an opaque assets/*.cjs stays allowed", m_tracker_in_engine, None, False),
         ("control: `project-layout.yaml` inside scripts/migrate_*.js stays allowed", m_layout_in_js_migration, None, False),

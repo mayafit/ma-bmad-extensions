@@ -6,7 +6,7 @@
 
 A scratch project gets the pinned `core-tools` and `method` skills (copied from the tree's records, not installed
 through the Skills CLI) and is set up with `setup.py`; then this repository's `ma-atlassian` record and members are
-copied beside them, so the module's nine questions are pending, as on a 3.x project upgraded to 4.x. Each case runs
+copied beside them, so the module's five questions (FR300, Decision P5-12.6) are pending, as on a 3.x project upgraded to 4.x. Each case runs
 on a fresh copy of that project's `_bmad/` with a 3.x binding written in: `_bmad-output/project-layout.yaml` in the
 3.x installer's schema 2, and `_bmad/custom/<skill>.toml` files holding the 3.x publish block exactly as the 3.x
 installer wrote it (`# BEGIN:ma-agents-confluence-publish` .. `# END:ma-agents-confluence-publish` at the top of the
@@ -52,10 +52,11 @@ import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout
 SCRIPT = REPO / "skills" / "ma-atlassian-bind" / "scripts" / "migrate_binding.js"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan", "ma-atlassian-confluence-record-root-page")
-KEYS = ("jira_site", "jira_project_key", "jira_mcp_server", "confluence_site", "confluence_mcp_server",
+# The five questions of FR300 (Decision P5-12.6) since Story 40.4. The 3.x binding's `jira_url` has no answer
+# to go to: the module asks for no site, and the report says so instead.
+KEYS = ("jira_project_key",
         "planning_space", "planning_root_page", "tickets_space", "tickets_root_page")
 MARKERS = ("# BEGIN:ma-agents-confluence-publish", "# END:ma-agents-confluence-publish", "MA-AGENTS-START", "MA-AGENTS-END")
-SITE = "https://wiki.example.test"
 OLD = 978307200  # an mtime no write can produce
 
 
@@ -197,7 +198,7 @@ class World:
         answers.unlink()
         if result.returncode != 0:
             raise Prerequisite(f"setup.py exited {result.returncode}: {result.stderr or result.stdout}")
-        # the module arrives after the core setup: its nine questions are pending, as on an upgraded 3.x project
+        # the module arrives after the core setup: its five questions are pending, as on an upgraded 3.x project
         for name in MODULE_FOLDERS:
             shutil.copytree(REPO / "skills" / name, self.skills / name, ignore=shutil.ignore_patterns("__pycache__"))
         self.names = names
@@ -288,13 +289,14 @@ def c_fresh(r: Runner) -> None:
     project = fresh_project(r)
     layout_before = (project / "_bmad-output" / "project-layout.yaml").read_bytes()
     originals = {n: custom(project, n).read_bytes() for n in standard_files()}
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    # Nothing is asked any more: both required answers (`jira_project_key`, `planning_space`) come from the
+    # 3.x binding, and the four that could not (two sites, two MCP server names) no longer exist (Story 40.4).
+    code, out, summary = r.migrate(project)
     assert code == 0, out
-    assert summary["answers_written"] == 9 and summary["blocks_deleted"] == 4 and summary["bind_exit"] == 0, summary
+    assert summary["answers_written"] == 5 and summary["blocks_deleted"] == 4 and summary["bind_exit"] == 0, summary
     a = r.answers(project)
-    assert a == {"jira_site": JIRA["url"], "jira_project_key": "SHOP", "jira_mcp_server": "", "confluence_site": SITE,
-                 "confluence_mcp_server": "", "planning_space": "SHOP", "planning_root_page": "123456", "tickets_space": "",
-                 "tickets_root_page": ""}, a
+    assert a == {"jira_project_key": "SHOP", "planning_space": "SHOP", "planning_root_page": "123456",
+                 "tickets_space": "", "tickets_root_page": ""}, a
     no_markers(project)
     # a file bind does not target keeps exactly the user's bytes. At BMAD v7.2.0 that includes the 3.x files of
     # bmad-prd and bmad-ux: upstream removed both skills, so bind no longer targets them (Decision P5-13.2)
@@ -323,18 +325,19 @@ def c_fresh(r: Runner) -> None:
     assert "status: done" in text, text[:300]
     for k in KEYS:
         assert f"`{k}`" in text, k
-    for needle in ("mapped: from `sprint_management.jira_url`", "asked: answered by the user", "default: not in the 3.x binding",
+    for needle in ("mapped: from `sprint_management.jira_project_key`", "default: not in the 3.x binding",
+                   "4.x records no Jira site",  # AC6: jira_url is read, reported and not carried over
                    "_bmad-output/project-layout.yaml` is kept", "lines 1-14 (publish hook block) deleted", "bind: 9 slot(s) bound"):
         assert needle in text, needle
 
 
 def c_idempotent(r: Runner) -> None:
     project = fresh_project(r)
-    code, out, _ = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    code, out, _ = r.migrate(project)
     assert code == 0, out
     age(project)
     before = snapshot(project)
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    code, out, summary = r.migrate(project)
     assert code == 0, out
     assert "nothing changed (already migrated)" in out, out
     assert summary["changed"] is False and summary["answers_written"] == 0 and summary["blocks_deleted"] == 0, summary
@@ -349,12 +352,14 @@ def c_idempotent(r: Runner) -> None:
 
 
 def c_asks(r: Runner) -> None:
-    project = fresh_project(r)
+    # A 3.x binding with a Confluence store and no Jira: `jira_project_key` is the one required answer it
+    # cannot supply, so it is the one asked for (Story 40.4 AC6: no site is ever asked for again).
+    project = fresh_project(r, layout_3x(SHOP, SHOP, None))
     age(project)
     before = snapshot(project)
     code, out, summary = r.migrate(project)
     assert code == 3, out
-    assert "ask: confluence_site:" in out and summary["asks"] == ["confluence_site"], out
+    assert "ask: jira_project_key:" in out and summary["asks"] == ["jira_project_key"], out
     assert snapshot(project) == before, "a run that needs an answer wrote a file"
     assert not report(project).exists()
 
@@ -362,10 +367,10 @@ def c_asks(r: Runner) -> None:
 def c_two_stores(r: Runner) -> None:
     other = {"space": "SHOPDEV", "title": "Shop engineering", "id": None}
     project = fresh_project(r, layout_3x(SHOP, other, JIRA))
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    code, out, summary = r.migrate(project)
     assert code == 3 and summary["asks"] == ["planning-store"], out
     assert "system (space SHOP" in out and "software (space SHOPDEV" in out, out
-    code, out, _ = r.migrate(project, "--answer", f"confluence_site={SITE}", "--planning-store", "software")
+    code, out, _ = r.migrate(project, "--planning-store", "software")
     assert code == 0, out
     a = r.answers(project)
     assert (a["planning_space"], a["planning_root_page"], a["tickets_space"], a["tickets_root_page"]) == \
@@ -383,7 +388,7 @@ def c_damaged(r: Runner) -> None:
     end_only = b"y = 2\n# END:ma-agents-confluence-publish\n"
     files.update({"bmad-prd.toml": no_end, "bmad-architecture.toml": two_begins, "team-notes.toml": end_only})
     project = fresh_project(r, files=files)
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    code, out, summary = r.migrate(project)
     assert code == 1, out
     assert custom(project, "bmad-prd.toml").read_bytes() == no_end
     assert custom(project, "bmad-architecture.toml").read_bytes() == two_begins
@@ -400,9 +405,8 @@ def c_partial(r: Runner) -> None:
     # a file-system 3.x project with only the system store on Confluence, no root page, and no Jira
     project = fresh_project(r, layout_3x({"space": "SYS"}, None, None), files={})
     code, out, summary = r.migrate(project)
-    assert code == 3 and summary["asks"] == ["jira_site", "jira_project_key", "confluence_site"], out
-    code, out, _ = r.migrate(project, "--answer", "jira_site=https://jira.example.test", "--answer", "jira_project_key=OPS",
-                             "--answer", f"confluence_site={SITE}")
+    assert code == 3 and summary["asks"] == ["jira_project_key"], out
+    code, out, _ = r.migrate(project, "--answer", "jira_project_key=OPS")
     assert code == 0, out
     a = r.answers(project)
     assert (a["planning_space"], a["planning_root_page"], a["jira_project_key"]) == ("SYS", "", "OPS"), a
@@ -412,21 +416,19 @@ def c_partial(r: Runner) -> None:
     project = r.w.project()
     write_3x(project, None, standard_files())
     code, out, summary = r.migrate(project)
-    assert code == 3 and summary["asks"] == ["jira_site", "jira_project_key", "confluence_site", "planning_space"], out
+    assert code == 3 and summary["asks"] == ["jira_project_key", "planning_space"], out
     # an unreadable layout: reported, nothing mapped from it
     project = fresh_project(r, layout="system_requirements_store:\n  - not a mapping\n", files={})
     code, out, summary = r.migrate(project)
     assert code == 3 and "planning_space" in summary["asks"], out
-    code, out, _ = r.migrate(project, "--answer", "jira_site=j", "--answer", "jira_project_key=K",
-                             "--answer", f"confluence_site={SITE}", "--answer", "planning_space=P")
+    code, out, _ = r.migrate(project, "--answer", "jira_project_key=K", "--answer", "planning_space=P")
     assert code == 0, out
     assert "could not be read" in report(project).read_text(encoding="utf-8")
 
 
 def c_kept(r: Runner) -> None:
     project = fresh_project(r)
-    r.answer_with_setup(project, {"jira_site": "https://jira.other.test", "jira_project_key": "SHOP", "jira_mcp_server": "",
-                                  "confluence_site": SITE, "confluence_mcp_server": "", "planning_space": "SHOP",
+    r.answer_with_setup(project, {"jira_project_key": "SHOPX", "planning_space": "SHOP",
                                   "planning_root_page": "", "tickets_space": "", "tickets_root_page": ""})
     team = project / "_bmad" / "config.toml"
     os.utime(team, (OLD, OLD))
@@ -434,9 +436,9 @@ def c_kept(r: Runner) -> None:
     assert code == 0, out
     assert summary["answers_written"] == 0 and summary["blocks_deleted"] == 4, summary
     assert team.stat().st_mtime == OLD, "setup rewrote the answers"
-    assert r.answers(project)["jira_site"] == "https://jira.other.test"
+    assert r.answers(project)["jira_project_key"] == "SHOPX"
     text = report(project).read_text(encoding="utf-8")
-    assert "already answered; kept (the 3.x binding has `https://jira.example.test`" in text, text
+    assert "already answered; kept (the 3.x binding has `SHOP`" in text, text
     assert "No pending question" in text
 
 
@@ -444,7 +446,7 @@ def c_dry_run(r: Runner) -> None:
     project = fresh_project(r)
     age(project)
     before = snapshot(project)
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}", "--dry-run")
+    code, out, summary = r.migrate(project, "--dry-run")
     assert code == 0 and summary.get("dry_run") is True, out
     assert "dry run: nothing written" in out and "to delete" in out, out
     assert snapshot(project) == before
@@ -455,7 +457,7 @@ def c_strings(r: Runner) -> None:
     trailing = b"# BEGIN:ma-agents-confluence-publish (copied from 3.x docs)\nz = 1\n"
     files = {"bmad-prd.toml": in_string, "bmad-product-brief.toml": trailing, "bmad-ux.toml": standard_files()["bmad-ux.toml"]}
     project = fresh_project(r, files=files)
-    code, out, summary = r.migrate(project, "--answer", f"confluence_site={SITE}")
+    code, out, summary = r.migrate(project)
     assert code == 0, out
     assert summary["blocks_deleted"] == 1, summary
     back = unbound_bytes(r, project)
@@ -550,7 +552,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(work, ignore_errors=True)
         return 2
     log("\n ma-atlassian migration 1: migrate_binding.js (Story 38.5)\n")
-    log(f"  scratch project: {len(world.names)} core skills set up, then {list(MODULE_FOLDERS)} copied (nine questions pending); node {node_version}\n")
+    log(f"  scratch project: {len(world.names)} core skills set up, then {list(MODULE_FOLDERS)} copied (five questions pending); node {node_version}\n")
     names = args.case or list(CASES)
     failed = run_cases(Runner(world, SCRIPT), names, log)
     green = []
