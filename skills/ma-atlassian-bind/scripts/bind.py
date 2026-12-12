@@ -822,7 +822,7 @@ def outer_store_files(ctx: Context) -> list[Path]:
     repository does not set knows where else to look (Story 40.7, Decision P5-13.5).
 
     The project's own installed `config_utils.py` is the single authority on what a BMad root is -- it alone
-    knows about `core.standalone`, linked workspaces and git worktrees -- and it is loaded the way upstream's
+    knows about a standalone root, linked workspaces and git worktrees -- and it is loaded the way upstream's
     own `read_store.py` loads it, so the two agree by construction. With no such file, or none that offers
     `find_bmad_roots` (a BMad older than v7.2.0), nothing is claimed: a diagnostic line is never worth a
     guess, and never worth failing `status`, so every failure of the load is swallowed -- `SystemExit` from a
