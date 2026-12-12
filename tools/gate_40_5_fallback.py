@@ -120,8 +120,10 @@ def main(argv: list[str] | None = None) -> int:
         print("--tree (or BMAD_V7_TREE) is required: the gate runs against the pinned upstream tree", file=sys.stderr)
         return 2
     tree = Path(args.tree).resolve()
-    if not (tree / "skills").is_dir():
-        print(f"not a BMAD-METHOD checkout: {tree}", file=sys.stderr)
+    try:  # resolved through bmad_tree, never by joining the flat upstream layout (Story 40.6)
+        bmad_tree.bmad_script(tree, "setup.py")
+    except Exception as error:  # noqa: BLE001 - any resolution failure means this is not the pinned tree
+        print(f"not a BMAD-METHOD checkout at the pin ({error}): {tree}", file=sys.stderr)
         return 2
 
     tb = load(HERE / "test_bind.py", "test_bind_for_gate")
@@ -150,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
         bmad = project / "_bmad"
         store_file = bmad / "custom" / "ticketing-store-config.toml"
         read_store = bmad_tree.skill_dir(tree, "bmad-agent-po") / "scripts" / "read_store.py"
-        tickets = bmad_tree.skill_dir(tree, "bmod-method") / "scripts" / "tickets.py"
+        tickets = bmad_tree.method_script(tree, "tickets.py")
 
         def uv_run(script: Path, *rest: str) -> subprocess.CompletedProcess:
             return tb.run([tb.uv(), "run", "--no-cache", str(script), *rest])
