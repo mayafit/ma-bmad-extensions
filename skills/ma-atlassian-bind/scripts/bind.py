@@ -38,6 +38,11 @@ status  The two destinations, every empty required answer ("unbound: missing ans
         bound / outdated / unbound / collision / slot missing / not installed / refused; files holding orphaned
         ma-atlassian lines (a skill no longer a target); then the store file.
         An absent store file is a normal state (BMAD's default ticket store in use), not an unbound item.
+        Last, a line for each store file held by a BMad root this repository sits under, naming it by path:
+        from BMAD v7.2.0 `read_store.py` reads the file at every root `find_bmad_roots()` returns
+        and merges them outer-first, so the outer file applies here too (`--no-workspace` reads this
+        repository alone). It is a statement, not an unbound item: bind writes only this repository's file
+        and never touches that one (Story 40.7, Decision P5-13.5).
 
 Module answers are read only through `_bmad/scripts/resolve_config.py` (`modules.ma-atlassian.*`).
 
@@ -51,6 +56,9 @@ table, or an empty required answer for bind).
 from __future__ import annotations
 
 import argparse
+import contextlib
+import importlib.util
+import io
 import json
 import os
 import re
@@ -804,6 +812,65 @@ def orphans(ctx: Context) -> list[Path]:
     return found
 
 
+def outer_store_files(ctx: Context) -> list[Path]:
+    """Store files at BMad roots outside this repository, in the order `read_store.py` merges them.
+
+    From BMAD v7.2.0 `read_store.py` reads `_bmad/custom/<store file>` at every root `find_bmad_roots()`
+    returns -- an outer workspace root first, then the repository -- merges them in that order and lays the
+    result over the store's starter; `--no-workspace` reads the repository alone. Bind writes only the
+    repository's file (FR291) and never one of these; `status` names them so a user who meets a value this
+    repository does not set knows where else to look (Story 40.7, Decision P5-13.5).
+
+    The project's own installed `config_utils.py` is the single authority on what a BMad root is -- it alone
+    knows about `core.standalone`, linked workspaces and git worktrees -- and it is loaded the way upstream's
+    own `read_store.py` loads it, so the two agree by construction. With no such file, or none that offers
+    `find_bmad_roots` (a BMad older than v7.2.0), nothing is claimed: a diagnostic line is never worth a
+    guess, and never worth failing `status`, so every failure of the load is swallowed -- `SystemExit` from a
+    module with an import-time guard included, and whatever it prints at import, which would otherwise land in
+    the middle of a report that is read line by line. `KeyboardInterrupt` still stops the run.
+
+    A root inside this repository is not an outer root: only roots the repository itself sits under are, and
+    only those whose store file exists.
+    """
+    path = ctx.scripts / "config_utils.py"
+    if not path.is_file():
+        return []
+    name = "ma_atlassian_bind_config_utils"
+    try:
+        spec = importlib.util.spec_from_file_location(name, path)
+        if spec is None or spec.loader is None:
+            return []
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module  # dataclasses and pickle look a module up there while it executes
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                spec.loader.exec_module(module)
+            finder = getattr(module, "find_bmad_roots", None)
+            roots = tuple(finder(ctx.project)) if callable(finder) else ()
+        finally:
+            sys.modules.pop(name, None)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:  # noqa: BLE001 - a diagnostic line is never worth failing `status` for
+        return []
+    try:
+        project = ctx.project.resolve()
+    except OSError:
+        project = ctx.project
+    found: list[Path] = []
+    for root in roots:
+        try:
+            resolved = Path(root).resolve()
+        except OSError:
+            continue
+        if resolved == project or project in resolved.parents:
+            continue  # this repository, or a BMad root nested inside it: neither is an outer root
+        store = resolved / "_bmad" / "custom" / ctx.table.store_file
+        if store.is_file():
+            found.append(store)
+    return found
+
+
 def rel(ctx: Context, path: Path) -> str:
     try:
         return path.relative_to(ctx.project).as_posix()
@@ -1056,6 +1123,11 @@ def cmd_status(ctx: Context, out) -> int:
     except Refused as error:
         out(f"{ctx.table.store_file}: refused ({error})")
         unbound += 1
+    # Not an unbound item: it is upstream read behaviour, and nothing here writes outside the repository.
+    for outer in outer_store_files(ctx):
+        out(f"{outer.as_posix()}: an outer workspace {ctx.table.store_file}; read_store.py merges it under this "
+            f"repository's file at read time, so its keys apply here too (BMAD v7.2.0; `--no-workspace` reads "
+            f"this repository alone). bind writes only this repository's file and never edits that one.")
     out("status: bound" if not unbound else f"status: unbound ({unbound} item(s) above are not bound)")
     return 0
 

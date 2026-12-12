@@ -97,11 +97,14 @@ jobs:
       - name: jira-onprem verb forms against the Jira Data Center mock, every mutant red (FR289; Story 38.1)
         run: uv run --no-cache tools/test_jira_verbs.py --mutants
 
-      - name: jira-onprem store starter, F29 keys and maps, verb-reference forms, read by read_store.py and tickets.py, every mutant red (FR289; Story 38.2)
+      - name: jira-onprem store starter, F29 keys, the 8c7dbad maps plus program, the tickets.py body payload, verb-reference forms, read by read_store.py and tickets.py, every mutant red (FR289; Stories 38.2 and 40.7)
         run: uv run --no-cache tools/test_jira_starter.py --tree "$BMAD_TREE" --mutants
 
       - name: ma-atlassian-bind bind / unbind / status over the bind target table, every mutant red (FR289-FR291, FR303; Story 38.3)
         run: uv run --no-cache tools/test_bind.py --tree "$BMAD_TREE" --mutants
+
+      - name: Jira store at GA - upstream merges an outer workspace store file, bind leaves it byte for byte, status names it and --no-workspace, bind then unbind restores the repository (FR289, FR291; Story 40.7, Decision P5-13.5)
+        run: uv run --no-cache tools/test_store_workspace.py --tree "$BMAD_TREE"
 
       - name: ma-atlassian migration script on 3.x binding fixtures, idempotent second run, every mutant red (FR294; Story 38.5)
         run: uv run --no-cache tools/test_migrate_binding.py --tree "$BMAD_TREE" --mutants

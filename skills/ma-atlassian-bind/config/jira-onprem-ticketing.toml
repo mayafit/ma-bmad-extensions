@@ -1,5 +1,6 @@
 # Store starter: Jira Server and Data Center ("jira-onprem"), shipped by ma-atlassian-bind (Story 38.2;
-# reduced to the MCP form by Story 40.1, Decision P5-12.4).
+# reduced to the MCP form by Story 40.1, Decision P5-12.4; brought to the BMAD v7.2.0 ticket store by Story 40.7,
+# Decision P5-13.5: the `program` type key and the `tickets.py body` payload).
 # bmad-agent-po ships no starter of this name, so its `scripts/read_store.py` reads the project file alone:
 # `bind --jira-store` writes this whole file into the project's _bmad/custom/ticketing-store-config.toml,
 # filling the empty `key` from the module answer jira_project_key, and writing only keys the file does not
@@ -77,6 +78,13 @@ write = """
 The project is the ticket's own `key`, else that of the nearest container above it, else `key` here.
 tracker_id is the work item's key and remote its url (`reference`). Status never moves by edit: it
 moves by transition. A JSON-valued argument is a JSON string.
+What is sent as the summary and the description is the `title` and the `body` that
+`_bmad/method/scripts/tickets.py body` prints for the ticket, never the ticket file as it stands on disk.
+Which call prints them:
+- a leaf (story, spike, bug): `tickets.py body [<epic folder>] <ref>`, the folder defaulting to the active
+  initiative;
+- a container (program, initiative, epic): `tickets.py body <file>`, the path to the container's own file.
+Send that `title` as `summary` and that `body` as `description`, unchanged.
 - Create: `jira_create_issue` with `project_key`, `summary`, `issue_type` (the [tickets.types] value),
   `description` and `additional_fields` holding the labels `<type>`, `hitl` and `risk-<risk>`, priority
   per `fields` and `{"parent": {"key": "<parent item>"}}`; the new item's key is the tracker_id. A spike
@@ -112,8 +120,11 @@ query = """
 """
 
 # BMad type -> Jira work type.
-# `tickets.types.initiative` is empty by design and left for the project: `bind` never fills it.
+# `tickets.types.program` and `tickets.types.initiative` are empty by design and left for the project: `bind`
+# never fills them. A type mapped to "" is never sent, so the container stays local and its children attach to
+# the nearest published ancestor; a type the map does not name at all is unmapped, which is why `program` is here.
 [tickets.types]
+program = ""   # empty: the program stays local; its children attach to the nearest published ancestor
 initiative = ""   # empty: the initiative stays local. Set to "Initiative" only when the project has a level above Epic
 epic = "Epic"
 story = "Story"
