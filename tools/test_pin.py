@@ -17,9 +17,11 @@ Checks, each a function of the repository root so a mutant can run it on a scrat
   slot-set    `bind-targets.toml` declares exactly the nine slots of Decision P5-13.2, as a set by skill, table
               and key: an added slot fails as surely as a removed one, a duplicate fails, the count is nine, no
               slot names a skill upstream removed, and no slot names `on_complete` on `bmad-facilitate`.
-  texts       The `[vars]` and `[text]` sections of `bind-targets.toml` are byte-identical to their state before
-              Story 40.6 (main 07d8d96): only the membership of the table moved. Story 40.3 rewrites the texts
-              and moves `TEXT_SHA256` with them.
+  texts       The `[vars]` and `[text]` sections of `bind-targets.toml` are byte-identical to `TEXT_SHA256`, the
+              conditional texts Story 40.3 wrote. A rewrite of a bound text re-pins these two hashes in the same
+              commit; drift fails here. (Before 40.3 the hashes pinned the pre-40.6 bytes, so that the re-pin
+              could prove it moved only the slot blocks. What each slot's text must *say* is `tools/test_bind.py`
+              `--case conditional`, which reads the texts as bind resolves them.)
 
 `--mutants` applies each mutant to a scratch copy of the repository and requires the check named for it to
 fail; the unmutated copy must pass first.
@@ -85,10 +87,14 @@ SLOTS = frozenset({
     ("bmad-agent-po", "workflow", "store_after"),
 })
 REMOVED = frozenset({"bmad-prd", "bmad-architecture", "bmad-ux", "bmad-product-brief", "bmad-prfaq"})
-# SHA-256 of the [vars] and [text] sections at main 07d8d96, before this story.
+# SHA-256 of the [vars] and [text] sections as Story 40.3 rewrote them: every text a conditional with two
+# complete branches (Decisions P5-12.2, P5-12.3, P5-13.3). Before 40.3 these pinned the pre-40.6 bytes, so that
+# the re-pin could prove it moved only the slot blocks; 40.3 is the story that was to move them, and did. What
+# the pin is for is unchanged: a change to a bound text is a deliberate act with a story behind it, not a drift.
+# Whoever rewrites a text re-pins these two hashes in the same commit (tools/test_pin.py prints the mismatch).
 TEXT_SHA256 = {
-    "vars": "f5cd54a08c1252a34c041d60bc4626bc1ed2a6bad83ba3bcfbf333573a9e9806",
-    "text": "bd132029998b59b81c66ff4bdf695f111fe2c643cce55e38a1299945bb78fa0b",
+    "vars": "3fc5224964aae79718c4acc49920b93c874d87eb814a5d31d4be28e9afcfc7f0",
+    "text": "82eb9ee14b6adee9664f808f63a6e52c8e003eb0c3e86eb8fd7e7c1443542458",
 }
 
 
@@ -188,7 +194,8 @@ def check_texts(repo: Path) -> list[str]:
         if body is None:
             problems.append(f"{TARGETS.as_posix()}: no [{name}] section")
         elif hashlib.sha256(body.encode("utf-8")).hexdigest() != TEXT_SHA256[name]:
-            problems.append(f"{TARGETS.as_posix()}: [{name}] differs from its state before Story 40.6 (the texts are Story 40.3's)")
+            problems.append(f"{TARGETS.as_posix()}: [{name}] differs from TEXT_SHA256, the conditional texts of Story 40.3; "
+                            "re-pin the hash in the same commit that rewrites the text, and say so in the message")
     return problems
 
 
@@ -197,7 +204,7 @@ CHECKS = {
     "old-pin": (check_old_pin, "no file under .github/, tools/, skills/, references/ names the pre-GA pin"),
     "flat-paths": (check_flat_paths, "no workflow or tool reads the upstream tree by the flat layout"),
     "slot-set": (check_slot_set, "bind-targets.toml is exactly the nine slots of P5-13.2; on_complete unbound"),
-    "texts": (check_texts, "[vars] and [text] byte-identical to their state before Story 40.6"),
+    "texts": (check_texts, "[vars] and [text] byte-identical to the conditional texts of Story 40.3"),
 }
 
 
@@ -247,7 +254,7 @@ MUTANTS = (
     ("a slot duplicated", _append(T, DUP), "slot-set"),
     ("a slot removed", _replace(T, 'key = "store_after"', 'key = "board_after"'), "slot-set"),
     ("a slot moved to another key", _replace(T, 'key = "external_sources"', 'key = "external_inputs"'), "slot-set"),
-    ("a text changed", _replace(T, "read that page before anything else", "read that page first"), "texts"),
+    ("a text changed", _replace(T, "treating it as part of the ticket", "treating it as the ticket"), "texts"),
     ("a var changed", _replace(T, "Report each page link.", "Report the links."), "texts"),
 )
 

@@ -7,18 +7,22 @@
 #           customize.toml declares for the key) and `text` (the name, or names, of entries of [text]). A
 #           `list` slot gets one string per named text; a `string` slot exactly one.
 # [text]    The values. In a text, bind replaces each {name} of [vars] with that entry, then each answer
-#           placeholder: {jira_site}, {jira_project_key}, {confluence_site} and {planning_space} with the
-#           team answer of that name; {tickets_space} with the tickets_space answer, or planning_space when it
-#           is empty; {planning_root} and {tickets_root} with `the page "<root page>"`, or `the page named for
-#           the project` when the root-page answer is empty. An unknown {name} stops bind. {project-root} is
-#           left for the agent, as upstream's own values leave it. The publish texts carry the page rules
-#           themselves ({publish_engine}): the agent publishes through an Atlassian MCP server's tools, and the
-#           module ships no Confluence client (Decision P5-12.1, P5-12.5; Story 40.2 removed the engine). The
-#           read texts name the Confluence access of {confluence_access}.
-#           The two MCP server names are user-scoped answers: a value names the answer, never its value, so a
-#           team file under _bmad/custom/ carries no one user's setting. Sofia's facts point at the store
-#           config for the identity rule (the starter's [tickets] access) and the maps, never copy them, so
-#           the store file stays their one record. In bmad-agent-po's texts {skill-root} is Sofia's folder.
+#           placeholder: {jira_project_key} and {planning_space} with the team answer of that name;
+#           {tickets_space} with the tickets_space answer, or planning_space when it is empty; {planning_root}
+#           and {tickets_root} with `the page "<root page>"`, or `the page named for the project` when the
+#           root-page answer is empty. An unknown {name} stops bind. {project-root} is left for the agent, as
+#           upstream's own values leave it. No text names a site: an Atlassian MCP server holds its own
+#           endpoint and its own credentials, and no answer records either (Decision P5-12.1, P5-12.6).
+#           Every text is a conditional with two complete branches (Decision P5-12.2, P5-12.3; Story 40.3):
+#           {mcp_branch} opens what the agent does with Atlassian MCP tools available, {no_mcp_branch} opens
+#           what it does with none, which is the stock BMAD flow against {local_store}. Neither branch ends in
+#           "otherwise continue": an agent must be able to read its branch alone and act. There is no mirror,
+#           no queue, no retry and no offline mode -- a project with no MCP server behaves as stock BMAD.
+#           The publish texts carry the page rules themselves ({publish_engine}): the agent publishes through
+#           an Atlassian MCP server's tools, and the module ships no Confluence client (Decision P5-12.1,
+#           P5-12.5; Story 40.2 removed the engine). Sofia's facts point at the store config for the identity
+#           rule (the starter's [tickets] access) and the maps, never copy them, so the store file stays their
+#           one record. In bmad-agent-po's texts {skill-root} is Sofia's folder.
 # [store]   The Jira store starter: bind writes every key of `starter` (a path under the skill folder) into
 #           _bmad/custom/<file>, key by key and only where the file does not yet define the key; `answers`
 #           maps a starter key to the module answer whose value replaces the starter's.
@@ -31,19 +35,21 @@ starter = "config/jira-onprem-ticketing.toml"
 "tickets.key" = "jira_project_key"
 
 [vars]
-confluence_access = "Reach Confluence through the MCP server that the user's ma-atlassian answer confluence_mcp_server names (`uv run --no-cache {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key modules.ma-atlassian.confluence_mcp_server`), or through the Confluence REST API with the host's ambient credentials when that answer is empty."
-planning_destination = "the Confluence planning destination (site {confluence_site}, space {planning_space}, under {planning_root})"
-tickets_destination = "the Confluence tickets destination (site {confluence_site}, space {tickets_space}, under {tickets_root})"
+mcp_branch = "With Atlassian MCP tools available (an Atlassian MCP server is configured for this agent and its Confluence and Jira tools are callable):"
+no_mcp_branch = "With no Atlassian MCP tools available:"
+local_store = "the local initiative store under `core.output_folder`"
+planning_destination = "the Confluence planning destination (space {planning_space}, under {planning_root})"
+tickets_destination = "the Confluence tickets destination (space {tickets_space}, under {tickets_root})"
 publish_engine = "Publish through the Atlassian MCP server's Confluence tools (confluence_get_page, confluence_search, confluence_create_page, confluence_update_page), following the page rules of the ma-atlassian-confluence-plan skill: one page per Markdown file under the destination's root page, nested as the initiative store's folders are; a folder is a page with no body, titled with the folder name; a file named after its own folder is that folder's page; tickets/ folders are not pages; inside a planning run a page's title is prefixed with the run's folder name (ux-checkout - DESIGN); hidden files, files that are not Markdown and files that are neither a ticket nor inside a planning run are left out. Write parent pages before their children. Before the first write, check for collisions and publish nothing when one exists: two files that map to one page, two pages of the plan with one title in one space, or a page of the plan that already exists in the space outside the destination's root page (search for it with confluence_search and an ancestor query); tell the user which file to rename. Create or update each document page from its Markdown file (content_format markdown). A re-publish updates every document page it finds, because the MCP tools keep no record that tells an unchanged page from a changed one: say so when you report. Report each page link."
 
 [text]
-publish_planning = "Publish each finished document file to {planning_destination}, and only those files. {publish_engine} When no Atlassian MCP tools are available or Confluence cannot be reached, keep the local files, say so once, and continue."
-read_planning = "Before drafting, and whenever the work needs existing product or technical context, search {planning_destination} for pages on the subject and use what applies, naming the page as the source. {confluence_access}"
-read_ticket_page = "When the ticket in hand has a page in {tickets_destination}, read that page before anything else and treat it as part of the ticket; when it has none, or Confluence cannot be reached, say so once and continue. {confluence_access}"
-jira_identity = "Before any Jira query or write, read the Identity paragraph of [tickets] access in the store config (`uv run --no-cache {skill-root}/scripts/read_store.py --project-root {project-root} -k tickets.access`) and follow it: it defines \"my work\" and when to stop and ask for a personal identity."
-jira_maps = "The ticket store is jira-onprem: Jira Server/Data Center at {jira_site}, default project {jira_project_key}. BMad ticket types and states map to Jira work types and statuses through [tickets.types] and [tickets.status] of the store config; a type mapped to an empty value (the initiative, by default) stays local."
-publish_board = "Publish the tickets this board operation changed to {tickets_destination}: each changed ticket file and plan file, and only those. {publish_engine} When no Atlassian MCP tools are available or Confluence cannot be reached, say so once; the board change stands."
-publish_store = "Publish the ticket pages of the initiative store to {tickets_destination}. {publish_engine} When no Atlassian MCP tools are available or Confluence cannot be reached, say so once; the store change stands."
+publish_planning = "{mcp_branch} publish each finished document file of this run to {planning_destination}, and only those files, naming each page by the document's path in the run rather than by the kind of document it is. This step runs before Close, so a file's frontmatter is not yet final: strip the YAML frontmatter block from the body you publish and open the page with the single line `Published from <path in the run> before Close; frontmatter status at publication: <status>`, so the page states the status the stripped block carried. {publish_engine} When a page cannot be written, report that file and the reason, leave the pages already written as they are, and go on. {no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The finished document file is already written in {local_store}, and that file is the project's record of it; say once in the run's report that nothing was published because this agent has no Atlassian MCP tools, then finish the run exactly as stock BMAD does."
+read_planning = "{mcp_branch} before drafting, and whenever the work needs existing product or technical context, search {planning_destination} with the Atlassian MCP server's Confluence tools (confluence_search, then confluence_get_page for each page you use) for pages on the subject and use what applies, naming the page and its link as the source. {no_mcp_branch} before drafting, and whenever the work needs existing product or technical context, read the documents of earlier runs in {local_store} and use what applies, naming the file by its path as the source. Call no Confluence tool and ask the user for no page: the local store is the context stock BMAD reads, and it is the whole of the context here."
+read_ticket_page = "{mcp_branch} when the ticket in hand has a page in {tickets_destination}, find it with the Atlassian MCP server's Confluence tools (confluence_search on the ticket's key or title, then confluence_get_page) and read it before anything else, treating it as part of the ticket; when the search finds no page, say so once and go on with the ticket as it stands. {no_mcp_branch} read the ticket's own file in {local_store} before anything else and treat that file as the whole of the ticket; there is no page to fetch, so call no Confluence tool and raise no Confluence question with the user."
+jira_identity = "{mcp_branch} before any Jira query or write, read the Identity paragraph of [tickets] access in the store config (`uv run --no-cache {skill-root}/scripts/read_store.py --project-root {project-root} -k tickets.access`) and follow it: it defines \"my work\" and when to stop and ask for a personal identity. {no_mcp_branch} there is no Jira store config and no Jira to query: work in the ticket store BMad configures by default, in {local_store}, where every ticket is the project's own, so no personal identity is needed and none is asked for."
+jira_maps = "{mcp_branch} the ticket store is jira-onprem, default project {jira_project_key}, reached only through the Atlassian MCP server's Jira tools; BMad ticket types and states map to Jira work types and statuses through [tickets.types] and [tickets.status] of the store config, and a type mapped to an empty value (the initiative, by default) stays local. {no_mcp_branch} there is no Jira and no store config to map against: every ticket type and state keeps its BMad name and the ticket lives in {local_store}, as stock BMad writes it."
+publish_board = "{mcp_branch} publish the tickets this board operation changed to {tickets_destination}: each changed ticket file and plan file, and only those. {publish_engine} {no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The changed ticket and plan files in {local_store} are the record of this board operation; say once that nothing was published because this agent has no Atlassian MCP tools. The board change stands in either branch."
+publish_store = "{mcp_branch} publish the ticket pages of the initiative store to {tickets_destination}. {publish_engine} {no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The ticket files in {local_store} are the record of the store change; say once that nothing was published because this agent has no Atlassian MCP tools. The store change stands in either branch."
 
 # The nine slots on six skills of Decision P5-13.2, measured at BMAD v7.2.0 (Story 40.6). Upstream removed the
 # five planning skills of the earlier table (PRD, architecture, UX, product brief, PR/FAQ); every planning, UX and

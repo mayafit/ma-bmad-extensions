@@ -15,7 +15,13 @@ another; the expected key counts are read from it.
 The bind target table is the nine slots on six skills of Decision P5-13.2 at BMAD v7.2.0 (Story 40.6); the
 one target without a `workflow.md` is `bmad-facilitate`, whose `on_complete` stays unbound.
 
-Cases: fresh bind (every slot, each declared by the installed `customize.toml` with its shape, `status` bound,
+The texts each slot carries are the conditionals of Story 40.3 (Decisions P5-12.2, P5-12.3, P5-13.3): with
+Atlassian MCP tools the agent publishes and reads through them, with none it runs the stock BMAD flow against
+the local initiative store under `core.output_folder`. The `conditional` and `no-credentials` cases read the
+texts as `bind` resolves them and carry their own table mutants, so a text that loses a branch, names a
+degraded Atlassian path, re-introduces a `.cjs` script or carries an endpoint or a credential fails here.
+
+Cases: the conditional over every slot and the credential fence over the written files (Story 40.3); fresh bind (every slot, each declared by the installed `customize.toml` with its shape, `status` bound,
 `on_complete` absent from `bmad-facilitate.toml`, every written file clean under `resolve_customization.py
 --check`, the store file, Sofia's `read_store.py`, the target without `workflow.md` through the resolver);
 idempotent re-bind (no write); user-key collision (file unchanged) and a scalar in the personal layer;
@@ -225,6 +231,142 @@ def set_team_answers(project: Path, **values: str) -> None:
 # ----------------------------------------------------------------------------- cases
 
 
+# --------------------------------------------------------- the conditional texts (Story 40.3; AC1-AC4)
+#
+# Every slot's text is a conditional with two complete branches (Decision P5-12.2): what the agent does with
+# Atlassian MCP tools, and what it does with none, which is the stock BMAD flow against the local initiative
+# store (P5-12.3). The checks below read the texts as `bind` resolves them -- through the shipped bind.py, so a
+# placeholder that no longer has a source fails here too -- and name the slot by skill, table and key.
+
+MCP_BRANCH = "With Atlassian MCP tools available"
+NO_MCP_BRANCH = "With no Atlassian MCP tools available:"
+LOCAL_STORE = "initiative store under `core.output_folder`"
+# A fallback that reaches for one of these is a second Atlassian integration wearing the fallback's name, which
+# is what P5-12.3 rules out; `.cjs` is a deleted engine script (Story 40.2, AC3).
+DEGRADED = {
+    "a mirror": re.compile(r"\bmirror", re.I),
+    "a queue": re.compile(r"\bqueu(?:e|ed|ing)\b", re.I),
+    "a retry": re.compile(r"\bretry|\bretries|\btry again|\btries again", re.I),
+    "a wait for Confluence": re.compile(r"comes? back|is back again|when Confluence returns|once Confluence is", re.I),
+    "an offline mode": re.compile(r"\boffline\b", re.I),
+    "a deleted engine script": re.compile(r"\.cjs\b", re.I),
+}
+# Nothing bind writes may carry an endpoint or a credential (FR289, FR290; AC4).
+BANNED_IN_WRITTEN = {
+    "a REST endpoint": re.compile(r"rest/api/", re.I),
+    "a Confluence credential variable": re.compile(r"CONFLUENCE_PERSONAL_TOKEN"),
+    "a Jira credential variable": re.compile(r"JIRA_PERSONAL_TOKEN"),
+    "an Authorization header": re.compile(r"Authorization", re.I),
+    "a site URL": re.compile(r"https?://"),
+}
+
+
+def resolved_slots(targets: Path = TARGETS) -> list[tuple[str, list[str]]]:
+    """(slot name, the text(s) bind writes into it) for every slot of `targets`, resolved as bind resolves."""
+    shipped = load(SCRIPT)
+    table = shipped.load_table(targets)
+    values = shipped.derived(ANSWERS)
+    out = []
+    for slot in table.slots:
+        value = shipped.slot_value(slot, table, values)
+        out.append((f"{slot.skill} [{slot.table}] {slot.key}", value if isinstance(value, list) else [value]))
+    return out
+
+
+def conditional_problems(targets: Path = TARGETS) -> list[str]:
+    """Every slot of `targets`, text by text: both branches named, the fallback local, no banned word."""
+    slots = resolved_slots(targets)
+    problems = [] if len(slots) == SLOTS else [f"{len(slots)} slot(s), expected {SLOTS} (Decision P5-13.2)"]
+    for name, texts in slots:
+        for index, text in enumerate(texts, 1):
+            label = name if len(texts) == 1 else f"{name} (text {index} of {len(texts)})"
+            if MCP_BRANCH not in text:
+                problems.append(f"{label}: no with-MCP branch ({MCP_BRANCH!r})")
+            if NO_MCP_BRANCH not in text:
+                problems.append(f"{label}: no no-MCP branch ({NO_MCP_BRANCH!r}); "
+                                "a text without one leaves an agent with no MCP server nothing to do")
+            elif LOCAL_STORE not in text.split(NO_MCP_BRANCH, 1)[1]:
+                problems.append(f"{label}: the no-MCP branch does not name the local initiative store")
+            for what, pattern in DEGRADED.items():
+                if pattern.search(text):
+                    problems.append(f"{label}: names {what}")
+    return problems
+
+
+def mutate(work: Path, tag: str, old: str, new: str) -> Path:
+    """A copy of the bind target table with one replacement, for a fence's own mutant."""
+    text = TARGETS.read_text(encoding="utf-8")
+    assert text.count(old) == 1, f"mutant {tag}: {old[:60]!r} occurs {text.count(old)} times"
+    copy = work / f"targets-{tag}.toml"
+    copy.write_text(text.replace(old, new), encoding="utf-8")
+    return copy
+
+
+def c_conditional(r: Runner) -> None:
+    """AC1, AC2, AC3: every slot resolves, names both branches, falls back to the local store, no .cjs."""
+    assert not conditional_problems(), conditional_problems()
+    assert len(resolved_slots()) == SLOTS
+    work = r.w.work
+    # Each mutant must be caught, and caught by the slot (or the count) it damages.
+    mutants = [
+        ("no-fallback", "{no_mcp_branch} read the ticket's own file", "Otherwise, continue. ",
+         "bmad-build [workflow] activation_steps_prepend"),
+        ("no-mcp-branch", "publish_planning = \"{mcp_branch} publish each", "publish_planning = \"Publish each",
+         "bmad-facilitate [workflow] external_handoffs"),
+        # any .cjs, not one of the three deleted names: tools/test_atlassian_reduction.py bans naming those
+        ("cjs-back", "(content_format markdown)", "(run publish_pages.cjs)",
+         "bmad-facilitate [workflow] external_handoffs"),
+        ("queued-fallback", "The changed ticket and plan files in {local_store} are",
+         "Queue the pages and publish them when Confluence comes back. The changed ticket and plan files in {local_store} are",
+         "bmad-agent-po [workflow] board_after"),
+        ("fallback-not-local", "read the documents of earlier runs in {local_store} and use what applies",
+         "use whatever you remember", "bmad-facilitate [workflow] external_sources"),
+        ("tenth-slot", "[text]\npublish_planning", "[text]\nbare = \"Publish the document.\"\npublish_planning",
+         "expected 9"),
+    ]
+    for tag, old, new, expected in mutants:
+        copy = mutate(work, tag, old, new)
+        if tag == "tenth-slot":
+            copy.write_text(copy.read_text(encoding="utf-8")
+                            + '\n[[slot]]\nskill = "bmad-build"\ntable = "workflow"\nkey = "activation_steps_append"\n'
+                              'role = "a tenth slot with no conditional"\nform = "list"\ntext = "bare"\n', encoding="utf-8")
+        problems = conditional_problems(copy)
+        assert any(expected in p for p in problems), (tag, problems)
+    # the mutated tables are data for the checker only; the shipped table is still clean
+    assert not conditional_problems()
+
+
+def c_no_credentials(r: Runner) -> None:
+    """AC4: no endpoint and no credential in the files bind actually wrote, nor in any resolved slot text."""
+    p = r.w.project()
+    code, out = r.call("bind", p)
+    assert code == 0, out
+    written = sorted({custom(p, f"{s['skill']}.toml") for s in table_slots()} | {custom(p, "ticketing-store-config.toml")})
+    assert len(written) == 7 and all(f.is_file() for f in written), [f.name for f in written]
+    hits = []
+    for path in written:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for what, pattern in BANNED_IN_WRITTEN.items():
+                match = pattern.search(line)
+                if match:
+                    hits.append(f"{path.name} line {number}: {what}: {match.group(0)}")
+    for name, texts in resolved_slots():
+        for text in texts:
+            for what, pattern in BANNED_IN_WRITTEN.items():
+                match = pattern.search(text)
+                if match:
+                    hits.append(f"{name}: {what}: {match.group(0)}")
+    assert not hits, hits
+    # the fence's own mutants: each banned token, re-inserted into a text, must be found
+    for tag, token in (("endpoint", "rest/api/content"), ("credential", "CONFLUENCE_PERSONAL_TOKEN"),
+                       ("header", "Authorization: Bearer"), ("site", "https://wiki.example.test")):
+        copy = mutate(r.w.work, f"banned-{tag}", "{no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The finished document",
+                      "{no_mcp_branch} fall back to " + token + ". The finished document")
+        found = [f"{name}: {what}" for name, texts in resolved_slots(copy) for text in texts
+                 for what, pattern in BANNED_IN_WRITTEN.items() if pattern.search(text)]
+        assert any("bmad-facilitate [workflow] external_handoffs" in f for f in found), (tag, found)
+
+
 def c_fresh(r: Runner) -> None:
     p = r.w.project()
     code, out = r.call("bind", p)
@@ -315,6 +457,16 @@ def c_collision(r: Runner) -> None:
     code, out = r.call("status", p)
     assert any("bmad-facilitate [workflow] external_handoffs: collision (user value in _bmad/custom/bmad-facilitate.toml)" in l for l in out), out
     assert any("bmad-agent-po [workflow] board_after: collision (user value in bmad-agent-po.user.toml)" in l for l in out), out
+    # AC5/AC6: the refused file is byte-identical after the bind, and unbind restores the tree with the
+    # collision in place. A collision is about the key, not the text the new conditional carries.
+    assert fac.read_bytes() == user and po_user.read_bytes() == b'[workflow]\nboard_after = "Tell me when done."\n'
+    before = {f.name: f.read_bytes() for f in sorted(custom(p, "").glob("*.toml"))}
+    code, out = r.call("unbind", p)
+    assert code == 0, out
+    assert fac.read_bytes() == user, "unbind changed the file bind refused"
+    assert po_user.read_bytes() == before["bmad-agent-po.user.toml"], "unbind touched the personal layer"
+    for name in ("bmad-build.toml", "bmad-build-auto.toml", "bmad-code-review.toml", "bmad-retrospective.toml"):
+        assert not custom(p, name).exists(), f"{name}, created by bind, not deleted by unbind"
 
 
 def c_undeclared(r: Runner) -> None:
@@ -419,28 +571,33 @@ def c_status(r: Runner) -> None:
     p = r.w.project()
     code, out = r.call("status", p)
     assert code == 0, out
-    assert out[0] == f"destination planning: site {ANSWERS['confluence_site']}, space PLAN, root page (empty: a page named for the project)", out[0]
-    assert out[1].startswith("destination tickets: site https://wiki.example.test, space PLAN (empty: the planning space)"), out[1]
+    # AC9: the five questions of FR300. No destination line names a site -- the MCP server carries it -- and
+    # neither jira_site nor confluence_site is a required answer, whether or not Story 40.4 has deleted them.
+    assert out[0] == "destination planning: space PLAN, root page (empty: a page named for the project)", out[0]
+    assert out[1].startswith("destination tickets: space PLAN (empty: the planning space)"), out[1]
+    assert not any("site http" in l for l in out), out
     assert len(slot_lines(out, "unbound")) == SLOTS and out[-1].startswith("status: unbound"), out
-    set_team_answers(p, planning_space="", jira_site="")
+    set_team_answers(p, planning_space="", jira_site="", confluence_site="")
     code, out = r.call("status", p)
-    assert "unbound: missing answer jira_site" in out and "unbound: missing answer planning_space" in out, out
+    assert "unbound: missing answer planning_space" in out, out
+    assert not any("missing answer jira_site" in l or "missing answer confluence_site" in l for l in out), out
     code, out = r.call("bind", p)
     assert code == 2 and "unbound: missing answer planning_space" in out, out
     assert not custom(p, "bmad-facilitate.toml").exists(), "bind wrote with a required answer empty"
-    set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets home")
+    # the two sites stay empty from here: bind and status must work without them
+    set_team_answers(p, jira_site="", confluence_site="", tickets_space="TIX", tickets_root_page="Tickets home")
     assert r.call("bind", p)[0] == 0
     code, out = r.call("status", p)
-    assert out[1] == "destination tickets: site https://wiki.example.test, space TIX, root page Tickets home", out[1]
+    assert out[1] == "destination tickets: space TIX, root page Tickets home", out[1]
     assert out[-1] == "status: bound", out
     build = custom(p, "bmad-build.toml").read_text(encoding="utf-8")
     assert "space TIX, under the page \\\"Tickets home\\\"" in build and "space PLAN" not in build, build
-    set_team_answers(p, tickets_space="TIX", tickets_root_page="Tickets home", confluence_site="https://wiki2.example.test")
+    set_team_answers(p, jira_site="", confluence_site="", tickets_space="TIX", tickets_root_page="Tickets archive")
     code, out = r.call("status", p)
-    # every slot that names the Confluence site; Sofia's facts name only Jira
-    assert len(slot_lines(out, "outdated")) == SLOTS - 1 and any(l.startswith("bmad-agent-po [agent] persistent_facts: bound") for l in out), out
+    # every slot that names the tickets destination; the planning slots and Sofia's facts do not
+    assert len(slot_lines(out, "outdated")) == SLOTS - 3 and any(l.startswith("bmad-agent-po [agent] persistent_facts: bound") for l in out), out
     code, out = r.call("bind", p)
-    assert code == 0 and len(slot_lines(out, "updated")) == SLOTS - 1 and len(slot_lines(out, "unchanged")) == 1, out
+    assert code == 0 and len(slot_lines(out, "updated")) == SLOTS - 3 and len(slot_lines(out, "unchanged")) == 3, out
     assert r.call("status", p)[1][-1] == "status: bound"
     q = r.w.project()
     assert r.call("bind", q)[0] == 0
@@ -545,6 +702,25 @@ def c_validator(r: Runner) -> None:
     result = validator(r.w, p)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 8 override file(s), 0 finding(s)", result.stdout
+    # AC8: the validator reaches every one of the six written files, not just the directory -- the written file
+    # is what the agent reads, and `bmad-facilitate` has no workflow.md for render_skill.py to halt on. The
+    # report is read per file: each target's `<skill>.toml` is an override the validator opened, it holds the
+    # keys the table owns for that skill, and no finding names it. (The validator resolves against the project,
+    # so a file lifted out of `_bmad/custom/` cannot be validated on its own.)
+    report = json.loads(run([uv(), "run", "--no-cache", str(VALIDATOR), "--tree", str(r.w.tree),
+                             "--custom-dir", str(custom(p, "")), "--json"]).stdout)
+    assert report["ok"] and not report["findings"], report["findings"]
+    seen = {e["skill"]: e for e in report["overrides"] if e["skill"]}
+    targets = sorted({s["skill"] for s in table_slots()})
+    assert len(targets) == 6, targets
+    for skill in targets:
+        assert custom(p, f"{skill}.toml").is_file(), skill
+        assert skill in seen, (skill, sorted(seen))
+        assert seen[skill]["file"].endswith(f"{skill}.toml"), seen[skill]["file"]
+        owned = {(o["table"], o["key"]): o.get("classification") for o in seen[skill]["owned"]}
+        for s in (s for s in table_slots() if s["skill"] == skill):
+            assert owned.get((s["table"], s["key"])) == "defined", (skill, s["key"], owned)
+        assert not [f for f in report["findings"] if f.get("file", "").endswith(f"{skill}.toml")], skill
 
 
 def c_cli(r: Runner) -> None:
@@ -565,12 +741,9 @@ def c_no_jira_store(r: Runner) -> None:
     tools -- writes no store file, and no file under `_bmad/custom/` holds a Jira URL, a `rest/api/` path or a
     credential variable name; status reports the absent store file as a normal state; `unbind` still removes the
     store keys an earlier `bind --jira-store` wrote, with or without the flag."""
-    # The bound texts of [text]/[vars] are Story 40.3's: until it rewrites them, a hit inside the expansion of one
-    # of these texts, in a skill file whose slot carries it, is exempt. Each exemption names the token it covers;
-    # a hit anywhere else fails. (Story 40.2 removed the publish engine and its token from the publish texts.)
-    exempt_texts = {
-        "jira_maps": "names the Jira site: {jira_site} (40.3)",
-    }
+    # No exemption is left: Story 40.3 rewrote the texts, and `jira_maps` no longer names {jira_site}. The
+    # mechanism stays so a future text that needs one declares it by name rather than by directory.
+    exempt_texts: dict[str, str] = {}
     banned = (
         ("a Jira URL", re.compile(re.escape(ANSWERS["jira_site"]) + r"|https?://[^\s\"'<>`]*jira[^\s\"'<>`]*", re.I)),
         ("a rest/api/ path", re.compile(r"rest/api/", re.I)),
@@ -614,9 +787,11 @@ def c_no_jira_store(r: Runner) -> None:
 
 
 CASES = {
+    "conditional": (c_conditional, "every slot's text names both branches, the fallback is the local store, no .cjs; six table mutants red (Story 40.3 AC1-AC3)"),
+    "no-credentials": (c_no_credentials, "no endpoint, credential, Authorization header or site URL in the files bind wrote or in any resolved text; four mutants red (AC4)"),
     "fresh": (c_fresh, "fresh bind: the nine slots declared at the pin, status bound, on_complete unbound, --check clean, every starter key, read_store.py, bmad-facilitate through the resolver"),
     "idempotent": (c_idempotent, "re-bind writes nothing (bytes and mtime unchanged)"),
-    "collision": (c_collision, "a user key: collision, file unchanged; a personal-layer scalar: collision, nothing written"),
+    "collision": (c_collision, "a user key: collision, file unchanged; a personal-layer scalar: collision, nothing written; unbind then restores the tree with the collision in place (AC5, AC6)"),
     "undeclared": (c_undeclared, "undeclared or reshaped slot: reported missing, never written, earlier pair removed, render still exits 0"),
     "unparsable": (c_unparsable, "a file that does not parse and one with a damaged marker: refused, unchanged by bind and unbind"),
     "bytes": (c_bytes, "existing header reused; CRLF and no-final-newline bytes kept"),
