@@ -17,7 +17,7 @@ Static checks, each finding naming the rule that broke (and the line, for the to
   conditional by its shape: one branch "with ... MCP ... available" and one "with no ... MCP", each a
   complete instruction (no "otherwise continue"), the second naming BMAD's default ticket store.
 - agreement (AC3): every `[store.answers]` row of `references/bind-targets.toml` names a key the starter
-  declares and no removed answer (`jira_site`, `jira_mcp_server`); every starter key that is empty by
+  declares and no answer FR300 deleted; every starter key that is empty by
   design is named in a comment as "filled by `bind`" (exactly the `[store.answers]` keys) or "left for the
   project".
 - maps (40.1 AC6, as Story 40.7 updates it): `[tickets.status]` is byte-identical to its text at `8c7dbad`
@@ -67,6 +67,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
+import retired_answers  # noqa: E402  (tools/retired_answers.py: what the product removed, declared once)
 import test_jira_verbs  # noqa: E402  (the REST and credential fences, and the verb record's tool table)
 
 SKILL = REPO / "skills" / "ma-atlassian-bind"
@@ -79,7 +80,9 @@ STARTER_PATH = "skills/ma-atlassian-bind/config/jira-onprem-ticketing.toml"
 TOP = {"description", "tickets", "verbs"}
 TICKETS = {"store", "key", "access", "fields", "reference", "types", "status"}
 VERBS = {"setup", "write", "query"}
-REMOVED_ANSWERS = {"jira_site", "jira_mcp_server"}  # FR300 / P5-12.6
+# The answers FR300 / Decision P5-12.6 deleted (Story 40.4): no `[store.answers]` row may name one again.
+# The list itself lives in `tools/retired_answers.py`, the one file of this repository that spells them.
+REMOVED_ANSWERS = set(retired_answers.RETIRED_ANSWERS)
 FILLED = "filled by `bind`"
 LEFT = "left for the project"
 # What each verb must call (F29: write covers create, transition, assign and link; Story 38.1 D8 adds edit and comment).
@@ -608,7 +611,10 @@ def mutants(text: str) -> list[tuple[str, str, str, str, str | None]]:
         ("m6 changed map comment only", "# plus label spike", "# plus the label spike", "maps rule", None),
         ("m7 verb query missing", '\nquery = """', '\nquery_removed = """', "keys rule", None),
         ("m8 MCP tool not in the reference", "`jira_add_comment {", "`jira_comment_issue {", "mcp rule", None),
-        ("m9 site key re-added", '\nkey = ""', '\nsite = ""        # filled by `bind` from jira_site\nkey = ""', "agreement rule", None),
+        # the retired answer is taken from the declaration, never spelled here: this file is not one of the
+        # four that `tools/test_atlassian_reduction.py` lets name one
+        ("m9 site key re-added", '\nkey = ""',
+         f'\nsite = ""        # filled by `bind` from {next(k for k in REMOVED_ANSWERS if k.startswith("jira_") and k.endswith("_site"))}\nkey = ""', "agreement rule", None),
         ("m10 key comment does not say who fills it", "# filled by `bind` from jira_project_key", "# from jira_project_key", "agreement rule", None),
         ("m11 no-MCP branch removed", no_branch, "", "access rule", None),
         ("m12 no-MCP branch only in a TOML comment", no_branch, "",

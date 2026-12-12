@@ -56,12 +56,9 @@ STORE_FILE = "ticketing-store-config.toml"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan",
                   "ma-atlassian-confluence-record-root-page")
+# The five questions of FR300 (Decision P5-12.6) since Story 40.4; the module declares no other.
 ANSWERS = {
-    "jira_site": "https://jira.example.test",
     "jira_project_key": "OPS",
-    "jira_mcp_server": "",
-    "confluence_site": "https://wiki.example.test",
-    "confluence_mcp_server": "corp-confluence",
     "planning_space": "PLAN",
     "planning_root_page": "",
     "tickets_space": "",

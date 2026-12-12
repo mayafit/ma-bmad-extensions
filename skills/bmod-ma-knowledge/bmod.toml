@@ -6,7 +6,7 @@ skills = [
   "ma-knowledge-atlas",
 ]
 required_skills = [
-  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills" },
+  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
 ]
 pre_install_message = ""
 post_install_message = """ma-knowledge is installed.

@@ -16,14 +16,16 @@
  *   3. `ma-atlassian-bind bind` (`uv run --no-cache <skills-root>/ma-atlassian-bind/scripts/bind.py bind`);
  *   4. the report, `<output folder>/migration-v6-v7/ma-atlassian-migration-1.md`.
  *
- * 3.x -> 4.x answers: `sprint_management.jira_url` / `.jira_project_key` (mode `jira`) -> `jira_site` /
- * `jira_project_key`; a `confluence` requirement store's `space_key` and `root_page` (its id, else its title) ->
- * `planning_space` / `planning_root_page`. One Confluence store, or two with the same space and root page: that is
+ * 3.x -> 4.x answers: `sprint_management.jira_project_key` (mode `jira`) -> `jira_project_key`; a `confluence`
+ * requirement store's `space_key` and `root_page` (its id, else its title) -> `planning_space` /
+ * `planning_root_page`. One Confluence store, or two with the same space and root page: that is
  * the planning destination and the tickets destination stays empty (the planning space). Two different ones: the
  * user chooses the planning store (`--planning-store system|software`); the other becomes the tickets destination.
- * `confluence_site` and the two MCP server names are not in a 3.x binding: a required one is asked for
- * (`--answer key=value`), an optional one takes its default. A required answer with no value stops the run before
- * anything is written (exit 3, one `ask:` line per question).
+ * The module asks five questions (FR300, Decision P5-12.6), all team-scoped, and none of them a site or an MCP
+ * server name: the 3.x `sprint_management.jira_url` therefore has no 4.x answer to carry it, and the run reports
+ * it as read and not carried over. A required answer (`jira_project_key`, `planning_space`) with no value in the
+ * 3.x binding is asked for (`--answer key=value`) and stops the run before anything is written (exit 3, one
+ * `ask:` line per question); an optional one takes its default.
  *
  * `project-layout.yaml` is read, never changed: 4.x has no reader for it, and the report says the user may delete
  * it once satisfied. Every file the script changes is copied first to `<project-root>/.mv6/<run>/` under a short
@@ -48,12 +50,14 @@ const { spawnSync } = require('node:child_process');
 
 const MODULE = 'ma-atlassian';
 const SKILL = 'ma-atlassian-bind';
+// The five questions of FR300 / Decision P5-12.6 and the two FR300 marks required. They must stay the module's
+// own set: `bmod-ma-atlassian/bmod.toml` declares them, `bind.py` reads them, and `tools/test_questions.py`
+// fails the three apart. All five are team-scoped, so no answer of this module reaches `config.user.toml`.
 const ANSWER_KEYS = [
-  'jira_site', 'jira_project_key', 'jira_mcp_server', 'confluence_site', 'confluence_mcp_server',
+  'jira_project_key',
   'planning_space', 'planning_root_page', 'tickets_space', 'tickets_root_page',
 ];
-const REQUIRED = new Set(['jira_site', 'jira_project_key', 'confluence_site', 'planning_space']);
-const USER_SCOPED = new Set(['jira_mcp_server', 'confluence_mcp_server']);
+const REQUIRED = new Set(['jira_project_key', 'planning_space']);
 const STORES = ['system', 'software'];
 const LAYOUT = path.join('_bmad-output', 'project-layout.yaml');
 const REPORT_NAME = 'ma-atlassian-migration-1.md';
@@ -195,7 +199,11 @@ function mapLayout(doc, planningStore) {
   const notes = []; // what was read and not carried over
   const sm = doc && typeof doc.sprint_management === 'object' ? doc.sprint_management : null;
   if (sm && str(sm.mode) === 'jira') {
-    if (str(sm.jira_url)) mapped.jira_site = { value: str(sm.jira_url), from: 'sprint_management.jira_url' };
+    // `sprint_management.jira_url` has no 4.x answer: the module asks for no site (FR300, Decision P5-12.6),
+    // and the Atlassian MCP server the agent uses holds the instance and its address. Read, reported, not carried.
+    if (str(sm.jira_url)) {
+      notes.push(`\`sprint_management.jira_url\` is \`${str(sm.jira_url)}\`: 4.x records no Jira site, and the Atlassian MCP server available to the agent holds the instance and its address; not carried over`);
+    }
     if (str(sm.jira_project_key)) mapped.jira_project_key = { value: str(sm.jira_project_key), from: 'sprint_management.jira_project_key' };
   } else if (sm) {
     notes.push(`sprint_management is \`${str(sm.mode) || 'same'}\`, not \`jira\`: no Jira answer in the 3.x binding`);
@@ -429,7 +437,7 @@ function planAnswers(ctx, args, mapped, pending, choicePending) {
   const rows = [];
   const asks = [];
   for (const key of ANSWER_KEYS) {
-    const scope = pendingKeys.get(key)?.scope || (USER_SCOPED.has(key) ? 'user' : 'team');
+    const scope = pendingKeys.get(key)?.scope || 'team';  // every question of FR300 is team-scoped
     const m = mapped[key];
     if (pendingKeys.has(key)) {
       if (args.answers.has(key)) rows.push({ key, scope, value: args.answers.get(key), how: 'asked', note: 'answered by the user (--answer)' });

@@ -42,7 +42,7 @@ guide = """
 
 1. Confirm the module is installed: the skills folder that holds `bmad` also holds `bmod-ma-atlassian` and `ma-atlassian-bind`. Call that folder `<skills>`.
 2. Preview: `node {project-root}/_bmad/ma-atlassian/scripts/migrate_binding.js --project-root {project-root} --skills-root <skills> --dry-run`. When setup has not placed the script yet, run the copy in the skill folder, `<skills>/ma-atlassian-bind/scripts/migrate_binding.js`, with the same arguments.
-   - Exit 3 prints one `ask:` line per question the 3.x binding cannot answer: `confluence_site` (3.x never recorded it), a Jira answer when the 3.x project did not use Jira, `planning_space` when no 3.x store was on Confluence, and `planning-store` when the 3.x binding names two different Confluence stores (the one chosen becomes the planning destination, the other the tickets destination). Ask the user each one and preview again with `--answer <key>=<value>` per answer and `--planning-store system|software`.
+   - Exit 3 prints one `ask:` line per required question the 3.x binding cannot answer: `jira_project_key` when the 3.x project did not use Jira, `planning_space` when no 3.x store was on Confluence, and `planning-store` when the 3.x binding names two different Confluence stores (the one chosen becomes the planning destination, the other the tickets destination). Ask the user each one and preview again with `--answer <key>=<value>` per answer and `--planning-store system|software`.
    - Exit 0 prints, per answer, its value and how it was found (`mapped` from the 3.x binding, `asked`, `default`, or `kept` because setup already holds it), and each 3.x block it will delete. Show that to the user as the plan and wait for approval.
 3. Run: the same command, with the same `--answer` and `--planning-store` arguments, without `--dry-run`. The script writes the answers through `setup.py --module-answers`, deletes the 3.x blocks, runs `ma-atlassian-bind bind`, and writes the report `<root>/migration-v6-v7/ma-atlassian-migration-1.md`.
 4. Run every `checklist` item and record its result in the report's `## Verification` section. Fix and recheck a failure, or report it; never skip one.
@@ -54,15 +54,15 @@ guide = """
 
 ## What the script maps
 
-- `sprint_management` in `jira` mode: `jira_url` to `jira_site`, `jira_project_key` to `jira_project_key`.
+- `sprint_management` in `jira` mode: `jira_project_key` to `jira_project_key`. `jira_url` has no 4.x answer: the module asks for five destinations and no site (FR300, Decision P5-12.6), and the Atlassian MCP server available to the agent holds the Jira instance and its address. The script reports it as read and not carried over.
 - A Confluence requirement store (`system_requirements_store` or `software_requirements_store` with `backend: confluence`): `space_key` to `planning_space`, `root_page` (its id, else its title) to `planning_root_page`. Two stores with the same space and root page are one destination; two different ones need the `planning-store` choice. A `file-system` store has no Confluence destination and is reported.
-- `confluence_site`, `jira_mcp_server` and `confluence_mcp_server` are not in a 3.x binding: the required one is asked for, the two MCP server names (user-scoped) take their default, empty: REST with ambient credentials.
+- Nothing else is asked for. The module's five questions are all destinations and all team-scoped; no site, MCP server name or credential is among them, so a 3.x binding that records none of those loses nothing.
 - The 3.x blocks published through the 3.x `confluence-plan` command; `ma-atlassian-bind` replaces them with its own key-level slots (publish to the planning destination, read Confluence before drafting, and the build and Sofia slots).
 """
 
 # Verification. Every item is checked and its result recorded; an item that cannot be checked is reported as such.
 checklist = [
-  "`uv run --no-cache {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key modules.ma-atlassian.jira_site --key modules.ma-atlassian.jira_project_key --key modules.ma-atlassian.confluence_site --key modules.ma-atlassian.planning_space` returns the values the report's Answers table lists.",
+  "`uv run --no-cache {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key modules.ma-atlassian.jira_project_key --key modules.ma-atlassian.planning_space --key modules.ma-atlassian.planning_root_page --key modules.ma-atlassian.tickets_space --key modules.ma-atlassian.tickets_root_page` returns the values the report's Answers table lists, and the table lists these five and no other answer.",
   "No `_bmad/custom/*.toml` holds `# BEGIN:ma-agents-confluence-publish`, `# END:ma-agents-confluence-publish` or a commented `MA-AGENTS-START` / `MA-AGENTS-END` line, except a file the report lists as refused.",
   "Every file the script changed has a copy in `.mv6/<run>/` listed in its `index.txt`; comparing each copy with the file shows only the 3.x block lines removed.",
   "`uv run --no-cache <skills>/ma-atlassian-bind/scripts/bind.py status --project-root {project-root}` ends with `status: bound`, or the report explains each line that is not bound.",

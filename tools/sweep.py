@@ -30,8 +30,20 @@ Five checks over every folder under `skills/` (module records and members alike)
 
 Exemptions (the only ones; each is reported in the summary line):
   - migrations: `skills/bmod-*/migration-<n>.toml` and `skills/*/scripts/migrate_*.py` / `migrate_*.js` are the files that carry
-    3.x data over, so the `sprint-skills` and `v6-files` checks and the 3.x-file half of `config-reads` skip
-    them. The key check and the cross-module check still apply to them.
+    data over from a shape the product has left, so these checks skip them: `sprint-skills`, `v6-files`, the
+    3.x-file half of `config-reads`, and -- from Story 40.4, which added a migration that removes answers and
+    overrides rather than reading them -- the three halves below. A migration exists to take away what no
+    longer exists, so it is the one kind of file that must be able to NAME what no longer exists:
+      * the BMad configuration files, because a migration EDITS `_bmad/config.toml` and
+        `_bmad/custom/config.user.toml` line by line; it does not read configuration through them;
+      * a `modules.<code>.<key>` of `retired_answers.RETIRED_MODULE_KEYS`, the key being deleted;
+      * an upstream `bmad-*` name of `retired_answers.RETIRED_UPSTREAM_SKILLS`, the skill whose leftover
+        override file is being cleared.
+    Both sets are enumerated in `tools/retired_answers.py`, so a migration that names a key or a skill NOT on
+    them -- a typo, an invention -- is a finding exactly as it was before.
+    The `names` check and the rest of the cross-module check still apply to them, and the narrower fence of
+    `tools/test_atlassian_reduction.py` names the exempt migration paths one by one, so a deleted answer still
+    cannot reach any other file.
   - opaque assets: a file that is not UTF-8 text (a `.pptx` deck, an image) or a bundled engine under
     `assets/` (`assets/*.cjs`, `assets/*.js`, `assets/*.mjs`, 37.4's Atlas engine) is skipped by every text
     check; such a file is run by a script, never read as guidance.
@@ -56,11 +68,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bmad_tree  # noqa: E402  (tools/bmad_tree.py: the grouped upstream layout)
 import check_names  # noqa: E402  (tools/check_names.py, the FR287 rule)
+import retired_answers  # noqa: E402  (tools/retired_answers.py: what the product removed, declared once)
 
 RECORD_PREFIX = "bmod-"
 UPSTREAM_PREFIX = "bmad-"
 # `bmad-*` tokens that are not skill names: the upstream GitHub organisation in every `source`.
 NOT_SKILL_NAMES = frozenset({"bmad-code-org"})
+
+# What a MIGRATION, and nothing else, may still name: things the product has removed and a migration exists to
+# take away. Both lists are enumerated in `tools/retired_answers.py`, never a wildcard -- a migration that
+# names a key the records never had, or a skill that never existed, is still a finding, so a typo inside a
+# migration is caught as it was before.
+RETIRED_MODULE_KEYS = retired_answers.RETIRED_MODULE_KEYS
+RETIRED_UPSTREAM_SKILLS = frozenset(retired_answers.RETIRED_UPSTREAM_SKILLS)
 
 # Keys the pinned BMAD commit defines under [core] (setup.py writes output_folder; bmad/references/initiative.md
 # and help.md document active_initiative and project_name). Module keys come from [[bmod.config_questions]].
@@ -316,6 +336,8 @@ def sweep(repo: Repo, upstream: set[str] | None, upstream_keys: set[tuple[str, s
                     else:
                         if second is None:
                             continue  # `modules.<code>` names a table, not a key
+                        if migration and (first, second) in RETIRED_MODULE_KEYS:
+                            continue  # a key being taken away, not a key this repository reads
                         stats["keys"].add(f"modules.{first}.{second}")
                         if (first, second) not in defined_module_keys:
                             findings.append(
@@ -323,9 +345,10 @@ def sweep(repo: Repo, upstream: set[str] | None, upstream_keys: set[tuple[str, s
                                 "(pinned tree or this repository)"
                             )
                 # config-reads: files
-                for regex, label in BMAD_CONFIG_FILES:
-                    if regex.search(line):
-                        findings.append(f"config-reads: {where}: names {label}; configuration is read through resolve_config.py only")
+                if not migration:
+                    for regex, label in BMAD_CONFIG_FILES:
+                        if regex.search(line):
+                            findings.append(f"config-reads: {where}: names {label}; configuration is read through resolve_config.py only")
                 if not migration:
                     for regex, label in V6_CONFIG_FILES:
                         if regex.search(line):
@@ -371,7 +394,9 @@ def sweep(repo: Repo, upstream: set[str] | None, upstream_keys: set[tuple[str, s
                             findings.append(f"cross-module: {where}: names {name!r}, a name retired by another module")
                     elif name.startswith(UPSTREAM_PREFIX):
                         if upstream is not None and name not in upstream:
-                            findings.append(f"cross-module: {where}: names {name!r}, which the pinned BMAD commit does not ship")
+                            if not (migration and name in RETIRED_UPSTREAM_SKILLS):
+                                findings.append(f"cross-module: {where}: names {name!r}, which the pinned BMAD commit does not ship")
+                            continue  # never a live upstream reference: it is a name the pin removed
                         else:
                             stats["upstream_refs"].setdefault(module, set()).add(name)
     return findings, stats

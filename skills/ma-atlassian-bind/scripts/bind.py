@@ -74,13 +74,15 @@ sys.dont_write_bytecode = True
 
 MODULE = "ma-atlassian"
 ANSWER_PREFIX = "modules." + MODULE + "."
+# The five config questions of FR300 / Decision P5-12.6, as `bmod-ma-atlassian/bmod.toml` declares them: the
+# destinations, and nothing an Atlassian MCP server already holds. The module asked four more until Story 40.4
+# (two sites and two MCP server names); they are deleted, and `migration-2.toml` drops them from a project that
+# still records them. All five are team-scoped, so the module writes nothing to any personal answer layer.
 ANSWER_KEYS = (
-    "jira_site", "jira_project_key", "jira_mcp_server", "confluence_site", "confluence_mcp_server",
+    "jira_project_key",
     "planning_space", "planning_root_page", "tickets_space", "tickets_root_page",
 )
-# The required answers of FR300 / Decision P5-12.6: the two destinations an MCP server cannot know. `jira_site`
-# and `confluence_site` were required while the texts named a site; no text does (Story 40.3), and an Atlassian
-# MCP server carries its own endpoint, so neither is required here. The questions themselves go in Story 40.4.
+# The two an MCP server cannot know, and the two FR300 marks required.
 REQUIRED = ("jira_project_key", "planning_space")
 START = "# ma-atlassian:start "
 END = "# ma-atlassian:end"
@@ -634,8 +636,8 @@ def derived(answers: dict[str, str]) -> dict[str, str]:
     def root(page: str) -> str:
         return f'the page "{page}"' if page else "the page named for the project"
 
-    # No site is offered: a text that named one would put an endpoint in a bound file, and `{jira_site}` or
-    # `{confluence_site}` in the table now stops bind with "unknown placeholder" (FR289, FR290; P5-12.1).
+    # No site is offered: a text that named one would put an endpoint in a bound file, and a site placeholder
+    # in the table now stops bind with "unknown placeholder" (FR289, FR290; P5-12.1, P5-12.6).
     return {
         "jira_project_key": answers["jira_project_key"],
         "planning_space": answers["planning_space"],

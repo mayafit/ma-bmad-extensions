@@ -8,43 +8,19 @@ skills = [
   "ma-atlassian-confluence-record-root-page",
 ]
 required_skills = [
-  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills" },
-  { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills" },
-  { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills" },
+  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
+  { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
+  { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
 ]
 pre_install_message = ""
 post_install_message = """ma-atlassian is installed.
 Ask ma-atlassian-bind to bind, and re-run bind after any module install or bmad setup."""
 
 [[bmod.config_questions]]
-key = "jira_site"
-prompt = "Jira Server/Data Center base URL (required)"
-default = ""
-scope = "team"
-
-[[bmod.config_questions]]
 key = "jira_project_key"
 prompt = "Default Jira project key (required)"
 default = ""
 scope = "team"
-
-[[bmod.config_questions]]
-key = "jira_mcp_server"
-prompt = "Name of the MCP server that reaches Jira (empty: REST with ambient credentials)"
-default = ""
-scope = "user"
-
-[[bmod.config_questions]]
-key = "confluence_site"
-prompt = "Confluence Server/Data Center base URL (required)"
-default = ""
-scope = "team"
-
-[[bmod.config_questions]]
-key = "confluence_mcp_server"
-prompt = "Name of the MCP server that reaches Confluence (empty: REST with ambient credentials)"
-default = ""
-scope = "user"
 
 [[bmod.config_questions]]
 key = "planning_space"
