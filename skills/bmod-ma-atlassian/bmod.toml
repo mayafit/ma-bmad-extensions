@@ -8,7 +8,7 @@ skills = [
   "ma-atlassian-confluence-record-root-page",
 ]
 required_skills = [
-  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
+  { skill = "bmad", version = "7.2.1", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
   { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
   { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
 ]

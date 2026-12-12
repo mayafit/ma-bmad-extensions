@@ -9,8 +9,8 @@ Every verb has one form: the tools of an Atlassian MCP server available to the a
 | What | Where | Version |
 |---|---|---|
 | MCP server for Server/Data Center | `https://github.com/sooperset/mcp-atlassian` (`docs/tools-reference.mdx`, `docs/tools/jira-*.mdx`, `src/mcp_atlassian/servers/jira.py`, `utils/toolsets.py`) | `mcp-atlassian` v0.24.4, released 2026-11-13 (MIT; not an Atlassian product) |
-| Upstream Jira Cloud starter | `bmad-agent-po/config/jira-ticketing.toml` | BMAD `v7.2.0` (`c978bf85`): the `program` key of `[tickets.types]` read there and in every other shipped starter (Story 40.7, Decision P5-13.5) |
-| Upstream store reading | `bmad-agent-po/scripts/read_store.py`, `references/store-setup.md`, `references/board.md`; `bmod-method/scripts/tickets.py`; ma-agents 36.1 gate findings AC8 (GO-38) | BMAD `v7.2.0` (`c978bf85`): the `tickets.py body` payload and the workspace-merged store file (Story 40.7, Decision P5-13.5) |
+| Upstream Jira Cloud starter | `bmad-agent-po/config/jira-ticketing.toml` | BMAD `v7.2.0`: the `program` key of `[tickets.types]` read there and in every other shipped starter (Story 40.7, Decision P5-13.5) |
+| Upstream store reading | `bmad-agent-po/scripts/read_store.py`, `references/store-setup.md`, `references/board.md`; `bmod-method/scripts/tickets.py`; ma-agents 36.1 gate findings AC8 (GO-38) | BMAD `v7.2.0`: the `tickets.py body` payload and the workspace-merged store file (Story 40.7, Decision P5-13.5) |
 | ma-agents 3.x | the 3.x "what's next" skill (the JQL and the shared-account rule); `lib/store-backends.js` | 3.18.x |
 
 What the 3.x line is evidence of: ma-agents 3.x never called Jira itself. Its store backends are `file-system` and `confluence` only; its one Jira skill, the 3.x "what's next" skill that Sofia's board replaces (FR296), handed the JQL `project = <KEY> AND assignee = currentUser() AND statusCategory != Done ORDER BY priority DESC, rank ASC` to "whatever Jira-capable tool is available" and stopped when the tool was authenticated as a shared account. So the 3.x evidence is the JQL and the identity rule, both kept below.

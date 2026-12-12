@@ -2,14 +2,33 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""The re-pin to BMAD v7.2.0 holds (Story 40.6; Decision P5-13; FR280, FR281, FR290, FR303).
+"""The re-pin to BMAD v7.2.1 holds (Stories 40.6 and 40.8; Decisions P5-13, P5-14, P5-15; FR280, FR281, FR290,
+FR302, FR303).
 
 Checks, each a function of the repository root so a mutant can run it on a scratch copy:
 
-  pin         `BMAD_CORE` in `.github/workflows/ci.yml` is the full v7.2.0 commit, written once.
-  old-pin     No file (binaries skipped) under `.github/`, `tools/`, `skills/` or `references/` names the pre-GA pin, by any
-              prefix of seven or more hex digits of its SHA. One exemption, by path: `OLD_PIN_EXEMPT` (a dated
-              audit report: history, which records the pin it ran against).
+  pin         `BMAD_CORE` in `.github/workflows/ci.yml` is the full v7.2.1 commit, written once.
+  old-pin     No file (binaries skipped) under `.github/`, `tools/`, `skills/` or `references/` names a
+              SUPERSEDED pin, by any prefix of seven or more hex digits of its SHA. `OLD_PINS` holds every one
+              of them — the pre-GA pin of Story 40.6 and the v7.2.0 pin this story replaced — because a fence
+              re-aimed at the newest superseded pin stops guarding the older one, and nothing else in the
+              repository would notice (Story 40.8 AC2). This check has no self-exemption, which is why no SHA
+              is spelled in prose anywhere in this file; `OLD_PINS` assembles each in pieces. Exemptions are
+              named one path at a time, per pin, in `OLD_PIN_EXEMPT`, and an exemption whose path has gone or
+              whose pin is not fenced is itself a failure. The scope includes `README.md` at the repository
+              root (`FENCED_FILES`), which is where the pin is written for readers.
+  core-version
+              The tree passed as `--tree` carries `bmod-core-tools` at `REQUIRED_BMAD`. This is what keeps
+              `REQUIRED_BMAD` from being a number somebody typed: CI passes the checkout it already fetches at
+              `BMAD_CORE`, so a re-pin that moves the pin and forgets the records fails here. Without `--tree`
+              it is reported NOT RUN and the run fails; it is never quietly green.
+  record-version
+              The `bmad` entry of `required_skills` in all four `skills/bmod-*/bmod.toml` carries the same
+              version, and that version is `REQUIRED_BMAD` — the `[bmod] version` of `bmod-core-tools` in the
+              tree at `PIN` (Decision P5-15.1). This is the number `setup.py` compares an installed core
+              against, so records ahead of the pin turn every module `outdated` and records behind it
+              understate the pin: both move in one commit (P5-15.5). It is NOT the records' own `[bmod]
+              version`, the shared NFR86 line, which this check never reads.
   flat-paths  No workflow or tool reads the upstream tree by its pre-GA flat layout: `<tree>/skills/<skill>`
               for the skills and records this repository reads by name. The tree is grouped,
               `skills/<module>/<skill>/`, read through `tools/bmad_tree.py`. Installed skills stay flat
@@ -46,11 +65,30 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bmad_tree  # noqa: E402  (the names this repository reads the upstream tree by)
 
-PIN = "c978bf8542c3f13f734dc70356266d40514c3a94"  # BMAD v7.2.0 (36.7 AC1)
-# The pre-GA pin, assembled so this file does not name it in one piece.
-OLD_PIN = "e734" + "d3ac3c0f4ea31cc2c2bbbe79e86e54f2cae6"
+PIN = "5b9138e610fb5f9d16e302b4be3f5f031f440864"  # BMAD v7.2.1 (Decision P5-14.1; `git ls-remote --tags` v7.2.1^{})
+# The version of `bmod-core-tools` in the tree at PIN: the number all four records declare for `bmad`
+# (Decision P5-15.1). It moves with PIN, in the same commit as PIN (P5-15.3(b), P5-15.5).
+REQUIRED_BMAD = "7.2.1"
+# The four module records, by path: a count alone would not notice a renamed or a nested record.
+RECORDS = frozenset(f"skills/bmod-ma-{code}/bmod.toml" for code in ("atlassian", "knowledge", "ops", "standards"))
+# Every superseded pin, each assembled so this file does not name it in one piece. A pin joins this tuple when
+# it is replaced and never leaves it: re-aiming the fence at the newest one only would silently stop guarding
+# the older, which is exactly the regression this fence exists to catch (Story 40.8 AC2).
+OLD_PINS = (
+    "e734" + "d3ac3c0f4ea31cc2c2bbbe79e86e54f2cae6",  # pre-GA (fenced by Story 40.6)
+    "c978" + "bf8542c3f13f734dc70356266d40514c3a94",  # BMAD v7.2.0 (superseded by Story 40.8)
+)
 FENCED = (".github", "tools", "skills", "references")
-OLD_PIN_EXEMPT = frozenset({"tools/reports/sweep-audit-2026-11-15.md"})
+# Files at the repository root the fence also reads. The README names the pin, so leaving it outside the fence
+# would let a superseded SHA sit in the one file Story 40.8 AC9 is about, with CI green.
+FENCED_FILES = ("README.md",)
+# By path, per pin, each with its reason. Never a directory. The v7.2.0 pin has NO exemption: the two dated
+# provenance rows of Story 40.7 that named it now name the tag alone (`BMAD v7.2.0`), which dates the
+# measurement just as well without leaving a superseded SHA in the tree.
+OLD_PIN_EXEMPT: dict[str, frozenset[str]] = {
+    # A dated audit report: history, which records the pin it ran against.
+    OLD_PINS[0]: frozenset({"tools/reports/sweep-audit-2026-11-15.md"}),
+}
 BINARY_SUFFIXES = frozenset({".pptx", ".docx", ".xlsx", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".zip", ".gz", ".whl"})
 
 # Upstream skills and records a workflow or tool here reads by name (bmad_tree.HOME, never a second list), and the
@@ -98,7 +136,7 @@ TEXT_SHA256 = {
 }
 
 
-def files(repo: Path, tops: tuple[str, ...]):
+def files(repo: Path, tops: tuple[str, ...], also: tuple[str, ...] = ()):
     for top in tops:
         base = repo / top
         if not base.is_dir():
@@ -106,6 +144,10 @@ def files(repo: Path, tops: tuple[str, ...]):
         for path in sorted(base.rglob("*")):
             if path.is_file() and path.suffix.lower() not in BINARY_SUFFIXES and "__pycache__" not in path.parts:
                 yield path, path.relative_to(repo).as_posix()
+    for name in also:
+        path = repo / name
+        if path.is_file():
+            yield path, name
 
 
 def read(path: Path) -> str:
@@ -119,20 +161,32 @@ def check_pin(repo: Path) -> list[str]:
     ci = read(repo / ".github" / "workflows" / "ci.yml")
     found = re.findall(r"^\s*BMAD_CORE:\s*(\S+)\s*$", ci, re.M)
     if found != [PIN]:
-        return [f".github/workflows/ci.yml: BMAD_CORE is {found}, expected exactly [{PIN}] (BMAD v7.2.0)"]
+        return [f".github/workflows/ci.yml: BMAD_CORE is {found}, expected exactly [{PIN}] (BMAD v7.2.1)"]
     return []
 
 
 def check_old_pin(repo: Path) -> list[str]:
-    pattern = re.compile(r"(?<![0-9a-f])" + OLD_PIN[:7] + r"[0-9a-f]{0,33}(?![0-9a-f])", re.I)
+    patterns = [(old, re.compile(r"(?<![0-9a-f])" + old[:7] + r"[0-9a-f]{0,33}(?![0-9a-f])", re.I)) for old in OLD_PINS]
     problems = []
-    for path, rel in files(repo, FENCED):
-        if rel in OLD_PIN_EXEMPT:
-            continue
-        for number, line in enumerate(read(path).splitlines(), 1):
-            for match in pattern.finditer(line):
-                if OLD_PIN.startswith(match.group(0).lower()):
-                    problems.append(f"{rel}:{number}: names the pre-GA pin {match.group(0)}")
+    # An exemption that names a pin this file no longer fences, or a path that no longer exists, is a hole that
+    # nothing else would report: say so rather than carry it.
+    for old, exempt in OLD_PIN_EXEMPT.items():
+        if old not in OLD_PINS:
+            problems.append(f"OLD_PIN_EXEMPT names a pin that is not in OLD_PINS ({old[:8]}...)")
+        for rel in sorted(exempt):
+            if not (repo / rel).is_file():
+                problems.append(f"OLD_PIN_EXEMPT exempts {rel}, which does not exist; drop the exemption")
+    for path, rel in files(repo, FENCED, FENCED_FILES):
+        lines = None
+        for old, pattern in patterns:
+            if rel in OLD_PIN_EXEMPT.get(old, frozenset()):
+                continue
+            if lines is None:
+                lines = read(path).splitlines()
+            for number, line in enumerate(lines, 1):
+                for match in pattern.finditer(line):
+                    if old.startswith(match.group(0).lower()):
+                        problems.append(f"{rel}:{number}: names the superseded pin {match.group(0)}")
     return problems
 
 
@@ -239,14 +293,95 @@ def check_sources(repo: Path) -> list[str]:
     return problems
 
 
+def check_record_version(repo: Path) -> list[str]:
+    """All four records declare the same `bmad` required version, and it is the pinned core module's version.
+
+    Identity alone is not enough: four records that agree on a superseded number still understate the pin, so
+    the check names `REQUIRED_BMAD` and that constant moves with `PIN`. The records' own `[bmod] version` (the
+    shared NFR86 line, bumped at the tag cut) is a different field and is deliberately not read here.
+    """
+    problems = []
+    records = sorted(repo.glob("skills/bmod-*/bmod.toml"))
+    found = {r.relative_to(repo).as_posix() for r in records}
+    for missing in sorted(RECORDS - found):
+        problems.append(f"{missing}: missing; the four module records are named here, not counted")
+    for extra in sorted(found - RECORDS):
+        problems.append(f"{extra}: a module record this check does not know; add it to RECORDS with its story")
+    seen: dict[str, list[str]] = {}
+    for record in records:
+        rel = record.relative_to(repo).as_posix()
+        try:
+            data = tomllib.loads(read(record))
+        except (OSError, tomllib.TOMLDecodeError) as error:
+            problems.append(f"{rel}: cannot be read as TOML ({error})")
+            continue
+        bmod = data.get("bmod")
+        if not isinstance(bmod, dict):
+            problems.append(f"{rel}: has no [bmod] table")
+            continue
+        declared = bmod.get("required_skills", []) or []
+        if not isinstance(declared, list):
+            problems.append(f"{rel}: `required_skills` is not a list")
+            continue
+        entries = [e for e in declared if isinstance(e, dict) and e.get("skill") == "bmad"]
+        if len(entries) != 1:
+            problems.append(f"{rel}: {len(entries)} required_skills entry for `bmad`, expected exactly one "
+                            "(FR302: every module declares the bmad required skill)")
+            continue
+        version = entries[0].get("version")
+        if not isinstance(version, str):
+            problems.append(f"{rel}: the `bmad` required_skills entry declares no version; it must declare "
+                            f"{REQUIRED_BMAD!r}, the pinned core module's version (Decision P5-15.1)")
+            continue
+        seen.setdefault(version, []).append(rel)
+    if len(seen) > 1:
+        drift = "; ".join(f"{v}: {', '.join(rs)}" for v, rs in sorted(seen.items()))
+        problems.append(f"the four records declare different `bmad` versions ({drift}); they move together "
+                        "(Decision P5-15.5)")
+    for version, rels in sorted(seen.items()):
+        if version != REQUIRED_BMAD:
+            problems.append(f"{', '.join(rels)}: `bmad` required version is {version!r}, expected {REQUIRED_BMAD!r} "
+                            f"— the [bmod] version of bmod-core-tools in the tree at BMAD_CORE {PIN[:8]}. "
+                            "A re-pin moves all four records in the same commit (Decisions P5-15.1, P5-15.3(b), P5-15.5)")
+    return problems
+
+
+def check_core_version(repo: Path, tree: Path | None = None) -> list[str]:
+    """`REQUIRED_BMAD` really is `bmod-core-tools`' version in the tree at `PIN`.
+
+    Without this, `REQUIRED_BMAD` is a number somebody typed, and the next re-pin could move `PIN` and leave
+    all four records behind with every check green — the standing cost of Decision P5-15.3(b). CI passes the
+    checkout it already fetches at `BMAD_CORE`, so the re-pin that forgets the records fails here.
+    """
+    if tree is None:
+        return []
+    record = tree / "skills"  # replaced below; named here so the error message can mention the tree
+    try:
+        record = bmad_tree.skill_dir(tree, "bmod-core-tools") / "bmod.toml"
+        data = tomllib.loads(read(record))
+    except (OSError, tomllib.TOMLDecodeError, bmad_tree.LayoutError) as error:
+        return [f"{tree}: cannot read bmod-core-tools' record ({error})"]
+    version = (data.get("bmod") or {}).get("version") if isinstance(data.get("bmod"), dict) else None
+    if not isinstance(version, str):
+        return [f"{record}: [bmod] version is {version!r}, not a version string"]
+    if version != REQUIRED_BMAD:
+        return [f"the pinned tree's bmod-core-tools is {version}, but REQUIRED_BMAD is {REQUIRED_BMAD}. "
+                "The number the four records declare IS the pinned core module's version (Decision P5-15.1): "
+                "move REQUIRED_BMAD and all four records in the same commit as BMAD_CORE (P5-15.5)."]
+    return []
+
+
 CHECKS = {
-    "pin": (check_pin, "BMAD_CORE is the v7.2.0 commit"),
-    "old-pin": (check_old_pin, "no file under .github/, tools/, skills/, references/ names the pre-GA pin"),
+    "pin": (check_pin, "BMAD_CORE is the v7.2.1 commit"),
+    "old-pin": (check_old_pin, "no file under .github/, tools/, skills/, references/ names a superseded pin"),
     "flat-paths": (check_flat_paths, "no workflow or tool reads the upstream tree by the flat layout"),
     "slot-set": (check_slot_set, "bind-targets.toml is exactly the nine slots of P5-13.2; on_complete unbound"),
     "texts": (check_texts, "[vars] and [text] byte-identical to the conditional texts of Story 40.3"),
     "sources": (check_sources, "every required_skills source names the group folder the pin keeps that skill in"),
+    "record-version": (check_record_version, f"all four records declare bmad {REQUIRED_BMAD}, the pinned core module's version"),
+    "core-version": (check_core_version, f"the tree at BMAD_CORE really carries bmod-core-tools {REQUIRED_BMAD} (needs --tree)"),
 }
+TREE_AWARE = frozenset({"core-version"})
 
 
 # ----------------------------------------------------------------------------- mutants
@@ -259,12 +394,29 @@ def _append(rel: str, line: str):
     return apply
 
 
+def _delete(rel: str):
+    def apply(copy: Path) -> None:
+        (copy / rel).unlink()
+    return apply
+
+
 def _replace(rel: str, old: str, new: str):
     def apply(copy: Path) -> None:
         path = copy / rel
         text = read(path)
         assert text.count(old) == 1, f"mutant anchor occurs {text.count(old)} times in {rel}: {old!r}"
         path.write_bytes(text.replace(old, new).encode("utf-8"))
+    return apply
+
+
+def _all_records(old: str, new: str):
+    """Move the `bmad` required version in every record at once: identity holds, the number is still wrong."""
+    def apply(copy: Path) -> None:
+        for path in sorted(copy.glob("skills/bmod-*/bmod.toml")):
+            text = read(path)
+            anchor = f'skill = "bmad", version = "{old}"'
+            assert text.count(anchor) == 1, f"mutant anchor occurs {text.count(anchor)} times in {path.name}"
+            path.write_bytes(text.replace(anchor, f'skill = "bmad", version = "{new}"').encode("utf-8"))
     return apply
 
 
@@ -281,22 +433,44 @@ MUTANTS = (
      _replace(REC, 'skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills/method"',
               'skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills"'), "sources"),
     ("bmad taken from the method folder",
-     _replace(REC, 'skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools"',
-              'skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/method"'), "sources"),
+     _replace(REC, f'skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools"',
+              f'skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/method"'), "sources"),
     ("a required skill this repository cannot place",
      _replace(REC, 'skill = "bmad-build", source', 'skill = "bmad-elsewhere", source'), "sources"),
-    ("pin back to the pre-GA commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PIN}"), "pin"),
-    ("pin given as the tag", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", "BMAD_CORE: v7.2.0"), "pin"),
-    ("old SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PIN}\n"), "old-pin"),
-    ("old short SHA re-inserted in a tool", _append("tools/bmad_tree.py", f"# pinned at {OLD_PIN[:7]}\n"), "old-pin"),
-    ("old SHA re-inserted in a skill reference", _append("skills/ma-atlassian-bind/references/confluence-verbs.md", f"\nAt `{OLD_PIN[:10]}`.\n"), "old-pin"),
+    ("pin back to the pre-GA commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PINS[0]}"), "pin"),
+    ("pin back to the v7.2.0 commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PINS[1]}"), "pin"),
+    ("pin given as the tag", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", "BMAD_CORE: v7.2.1"), "pin"),
+    ("pre-GA SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PINS[0]}\n"), "old-pin"),
+    ("v7.2.0 SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PINS[1]}\n"), "old-pin"),
+    ("pre-GA short SHA re-inserted in a tool", _append("tools/bmad_tree.py", f"# pinned at {OLD_PINS[0][:7]}\n"), "old-pin"),
+    ("v7.2.0 short SHA re-inserted in a tool", _append("tools/bmad_tree.py", f"# pinned at {OLD_PINS[1][:7]}\n"), "old-pin"),
+    ("pre-GA SHA re-inserted in a skill reference", _append("skills/ma-atlassian-bind/references/confluence-verbs.md", f"\nAt `{OLD_PINS[0][:10]}`.\n"), "old-pin"),
+    ("v7.2.0 SHA re-inserted in a skill reference", _append("skills/ma-atlassian-bind/references/confluence-verbs.md", f"\nAt `{OLD_PINS[1][:10]}`.\n"), "old-pin"),
+    # The exemption is per path AND per pin: the dated report exempted for the pre-GA SHA is not exempt for the
+    # v7.2.0 one, and the fence reaches the repository root, where the README names the pin.
+    ("v7.2.0 SHA in the file exempted only for the pre-GA SHA",
+     _append("tools/reports/sweep-audit-2026-11-15.md", f"\nAt `{OLD_PINS[1][:10]}`.\n"), "old-pin"),
+    ("pre-GA SHA in the README", _append("README.md", f"\nPinned at `{OLD_PINS[0]}`.\n"), "old-pin"),
+    ("v7.2.0 SHA in the README", _append("README.md", f"\nPinned at `{OLD_PINS[1][:8]}`.\n"), "old-pin"),
+    ("an exemption that names a path which no longer exists",
+     _delete("tools/reports/sweep-audit-2026-11-15.md"), "old-pin"),
+    ("one record's bmad version drifts from the other three",
+     _replace("skills/bmod-ma-knowledge/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}"', 'skill = "bmad", version = "7.2.0"'), "record-version"),
+    ("a record's bmad version removed",
+     _replace("skills/bmod-ma-standards/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}", source', 'skill = "bmad", source'), "record-version"),
+    ("all four records left behind the pin (identical, and wrong)", _all_records(REQUIRED_BMAD, "7.2.0"), "record-version"),
+    ("the shared [bmod] version mistaken for the required version",
+     _replace("skills/bmod-ma-ops/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}"', 'skill = "bmad", version = "4.0.0-beta.1"'), "record-version"),
+    ("a record drops its bmad required skill (FR302)",
+     _replace("skills/bmod-ma-knowledge/bmod.toml", f'  {{ skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" }},\n', ""), "record-version"),
     ("flat validate_manifests path in the workflow", _replace(".github/workflows/ci.yml", "$BMAD_TREE/skills/core-tools/bmad/scripts/validate_manifests.py", "$BMAD_TREE/skills/bmad/scripts/validate_manifests.py"), "flat-paths"),
     ("flat bmad-agent-po path in a tool", _append("tools/test_jira_starter.py", '\nFLAT = tree / "skills" / "bmad-agent-po"\n'), "flat-paths"),
     ("flat record path in a tool", _append("tools/test_bind.py", '\nFLAT = (self.tree / "skills" / record / "bmod.toml")\n'), "flat-paths"),
     ("two-step flat path in a tool", _append("tools/sweep.py", '\ntree_skills = self.tree / "skills"\nFLAT = tree_skills / name\n'), "flat-paths"),
     ("os.path.join flat path in a tool", _append("tools/sweep.py", '\nFLAT = os.path.join(args.tree, "skills", "bmad")\n'), "flat-paths"),
     ("flat path through env in the workflow", _append(".github/workflows/ci.yml", '      # ${{ env.BMAD_TREE }}/skills/bmad/scripts/setup.py\n'), "flat-paths"),
-    ("old SHA re-inserted in a PowerShell script", _append("skills/self-signed-cert/scripts/generate-cert.ps1", f"\n# {OLD_PIN[:8]}\n"), "old-pin"),
+    ("pre-GA SHA re-inserted in a PowerShell script", _append("skills/self-signed-cert/scripts/generate-cert.ps1", f"\n# {OLD_PINS[0][:8]}\n"), "old-pin"),
+    ("v7.2.0 SHA re-inserted in a PowerShell script", _append("skills/self-signed-cert/scripts/generate-cert.ps1", f"\n# {OLD_PINS[1][:8]}\n"), "old-pin"),
     ("bind table not an array of tables", _replace(T, '[[slot]]\nskill = "bmad-facilitate"\ntable = "workflow"\nkey = "external_handoffs"', '[slot]\nskill = "bmad-facilitate"\ntable = "workflow"\nkey = "external_handoffs"'), "slot-set"),
     ("flat template path in a tool", _replace("tools/test_apply_block.py", 'Path("skills") / "method" / "bmad-project-context"', 'Path("skills") / "bmad-project-context"'), "flat-paths"),
     ("flat path in a fixture", _replace("tools/fixtures/coexistence-case-table.json", "from skills/method/bmad-project-context/references/template.md (lines", "from skills/bmad-project-context/references/template.md (lines"), "flat-paths"),
@@ -310,11 +484,18 @@ MUTANTS = (
 )
 
 
-def run_checks(repo: Path, names: list[str], log) -> list[str]:
+NOT_RUN: list[str] = []
+
+
+def run_checks(repo: Path, names: list[str], log, tree: Path | None = None) -> list[str]:
     failed = []
     for name in names:
         fn, label = CHECKS[name]
-        problems = fn(repo)
+        if name in TREE_AWARE and tree is None:
+            NOT_RUN.append(name)
+            log(f"  - {name}: NOT RUN, no --tree ({label}). CI always passes one; this is not a pass.")
+            continue
+        problems = fn(repo, tree) if name in TREE_AWARE else fn(repo)
         if problems:
             failed.append(name)
             log(f"  x {name}: {label}")
@@ -330,20 +511,43 @@ def scratch_copy(repo: Path, work: Path) -> Path:
     for top in FENCED:
         if (repo / top).is_dir():
             shutil.copytree(repo / top, copy / top, ignore=shutil.ignore_patterns("__pycache__", "*.pptx", "node_modules"))
+    for name in FENCED_FILES:
+        if (repo / name).is_file():
+            shutil.copy2(repo / name, copy / name)
     return copy
+
+
+def fake_tree(work: Path, version: str) -> Path:
+    """A grouped tree holding nothing but `bmod-core-tools`' record, for the `core-version` mutants."""
+    tree = Path(tempfile.mkdtemp(prefix="tree-", dir=work))
+    record = tree / "skills" / "core-tools" / "bmod-core-tools"
+    record.mkdir(parents=True)
+    (record / "bmod.toml").write_text(f'[bmod]\ncode = "core-tools"\nversion = "{version}"\n', encoding="utf-8")
+    return tree
+
+
+# (name, the version bmod-core-tools carries in the scratch tree) — each must turn `core-version` red.
+TREE_MUTANTS = (
+    ("the pin moved to a tree whose core module is older", "7.2.0"),
+    ("the pin moved to a tree whose core module is newer", "7.2.2"),
+    ("the tree's core module carries a prerelease of the number", f"{REQUIRED_BMAD}-next"),
+)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", type=Path, default=HERE.parent, help="repository root (default: this repository)")
+    parser.add_argument("--tree", type=Path, default=None,
+                        help="the BMAD-METHOD checkout at BMAD_CORE; without it `core-version` does not run")
     parser.add_argument("--mutants", action="store_true", help="also require every mutant to turn its check red")
     args = parser.parse_args(argv)
     if sys.platform == "win32":
         sys.stdout.reconfigure(encoding="utf-8")
     log = lambda s: print(s, flush=True)  # noqa: E731
     repo = args.repo.resolve()
-    log("\n  BMAD v7.2.0 re-pin (Story 40.6)\n")
-    failed = run_checks(repo, list(CHECKS), log)
+    log("\n  BMAD v7.2.1 re-pin (Stories 40.6 and 40.8)\n")
+    tree = args.tree.resolve() if args.tree else None
+    failed = run_checks(repo, list(CHECKS), log, tree)
     green: list[str] = []
     if args.mutants:
         log("\n  mutants (each must turn its check red):")
@@ -368,11 +572,22 @@ def main(argv: list[str] | None = None) -> int:
                     green.append(name)
                     log(f"  x mutant {name}: {check} stayed green")
                 shutil.rmtree(copy, ignore_errors=True)
+            # `core-version` is not a property of this repository's files, so its mutants move the TREE instead:
+            # each stands for a re-pin that moved BMAD_CORE and left REQUIRED_BMAD and the four records behind.
+            for name, version in TREE_MUTANTS:
+                sink: list[str] = []
+                if run_checks(repo, ["core-version"], sink.append, fake_tree(work, version)):
+                    log(f"  ok mutant {name}: core-version red ({sink[1].strip()[:160] if len(sink) > 1 else ''})")
+                else:
+                    green.append(name)
+                    log(f"  x mutant {name}: core-version stayed green")
         finally:
             shutil.rmtree(work, ignore_errors=True)
-    log(f"\n  {len(CHECKS) - len(failed)} of {len(CHECKS)} checks passed"
-        + (f"; {len(MUTANTS) - len(green)} of {len(MUTANTS)} mutants red" if args.mutants else "") + "\n")
-    return 1 if failed or green else 0
+    total = len(MUTANTS) + len(TREE_MUTANTS)
+    log(f"\n  {len(CHECKS) - len(failed) - len(NOT_RUN)} of {len(CHECKS)} checks passed"
+        + (f", {len(NOT_RUN)} NOT RUN" if NOT_RUN else "")
+        + (f"; {total - len(green)} of {total} mutants red" if args.mutants else "") + "\n")
+    return 1 if failed or green or NOT_RUN else 0
 
 
 if __name__ == "__main__":
