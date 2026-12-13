@@ -460,7 +460,7 @@ MUTANTS = (
      _replace("skills/bmod-ma-standards/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}", source', 'skill = "bmad", source'), "record-version"),
     ("all four records left behind the pin (identical, and wrong)", _all_records(REQUIRED_BMAD, "7.2.0"), "record-version"),
     ("the shared [bmod] version mistaken for the required version",
-     _replace("skills/bmod-ma-ops/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}"', 'skill = "bmad", version = "4.0.0-beta.1"'), "record-version"),
+     _replace("skills/bmod-ma-ops/bmod.toml", f'skill = "bmad", version = "{REQUIRED_BMAD}"', 'skill = "bmad", version = "4.0.0-beta.2"'), "record-version"),
     ("a record drops its bmad required skill (FR302)",
      _replace("skills/bmod-ma-knowledge/bmod.toml", f'  {{ skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" }},\n', ""), "record-version"),
     ("flat validate_manifests path in the workflow", _replace(".github/workflows/ci.yml", "$BMAD_TREE/skills/core-tools/bmad/scripts/validate_manifests.py", "$BMAD_TREE/skills/bmad/scripts/validate_manifests.py"), "flat-paths"),
