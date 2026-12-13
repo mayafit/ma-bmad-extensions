@@ -19,8 +19,9 @@ env:
   # (Decision P5-15.1), so a move here moves all four records in the same commit (P5-15.5); tools/test_pin.py
   # `record-version` is the fence.
   BMAD_CORE: 5b9138e610fb5f9d16e302b4be3f5f031f440864
-  # bmadRef.skillsCli: the npm `skills` version the installer bundles.
-  SKILLS_CLI: 1.7.6
+  # bmadRef.skillsCli of ma-agents: the npm `skills` version the installer bundles. ma-agents is the source of
+  # truth and this value follows it (Story 40.9); tools/test_skills_cli.py fails when the two diverge.
+  SKILLS_CLI: 1.10.1
   UV_VERSION: 0.13.8
   DISABLE_TELEMETRY: "1"
   DO_NOT_TRACK: "1"
@@ -66,6 +67,9 @@ jobs:
 
       - name: BMAD v7.2.1 re-pin - the pin, no superseded SHA, no flat upstream path, the nine-slot bind table, the texts unchanged, the four records' bmad version identical and equal to the pinned core module; every mutant red (FR280, FR290, FR302, FR303; Stories 40.6 and 40.8, Decisions P5-13, P5-14, P5-15)
         run: uv run --no-cache tools/test_pin.py --tree "$BMAD_TREE" --mutants
+
+      - name: SKILLS_CLI equals ma-agents bmadRef.skillsCli, no superseded CLI version left; every mutant red (FR280, FR283, NFR84; Story 40.9)
+        run: uv run --no-cache tools/test_skills_cli.py --mutants
 
       - name: Skill-guidance lint (uv run --no-cache)
         run: uv run --no-cache tools/lint_uv_guidance.py

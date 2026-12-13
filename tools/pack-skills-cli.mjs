@@ -9,7 +9,8 @@
  * the ma-agents bundle builder (`lib/bundle.js`, Story 36.3).
  *
  * Usage: node tools/pack-skills-cli.mjs <version> <out-dir>
- * Prints the absolute path of the bin entry (`<out-dir>/bin/cli.mjs` for skills 1.7.6).
+ * Prints the absolute path of the bin entry, read from the packed package.json `bin` field
+ * (`<out-dir>/bin/cli.mjs` for every `skills` released so far, 1.10.1 included).
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
