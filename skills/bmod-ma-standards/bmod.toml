@@ -1,6 +1,6 @@
 [bmod]
 code = "ma-standards"
-version = "4.0.0-beta.8"
+version = "4.0.0-beta.9"
 update_source = "github:mayafit/ma-bmad-extensions/skills"
 skills = [
   "cpp-best-practices",
