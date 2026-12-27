@@ -7,10 +7,11 @@
 The instruction-file coexistence cases of ma-agents Story 36.5 (`test/fixtures/instruction-file-coexistence/
 case-table.json`, copied verbatim to `tools/fixtures/coexistence-case-table.json`) run against the real
 block writer: the `ma-standards` block through `apply()` / `remove()`, the installer's `ma-agents` block
-through the same splice with its own marker pair, and upstream's `bmad:context` block through a simulated
-splice whose markers and block template are READ AT RUN TIME from the pinned tree
-(`<tree>/skills/method/bmad-project-context/references/template.md`); no upstream marker or template text is typed
-here (self-checked). The 36.5 reference model is ported below and must reproduce the committed table; with
+through the same splice with its own marker pair, and a FOREIGN marker-fenced block through a simulated
+splice whose markers and body are READ AT RUN TIME from `tools/fixtures/legacy-fenced-block-template.md`;
+no marker or template text is typed here (self-checked). That fixture was upstream's own template until
+v7.2.1 and is frozen: at v7.3.0 upstream stopped fencing its block, so the arm models a foreign fenced
+block rather than current upstream (Story 41.1; see FOREIGN_TEMPLATE and check_upstream_unfenced below). The 36.5 reference model is ported below and must reproduce the committed table; with
 the 36.5 carried-forward rule (a `CLAUDE.md` that is only an `@AGENTS.md` import gets no block) it gives the
 AC10 expectations.
 
@@ -43,7 +44,19 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SCRIPT = REPO / "skills" / "ma-standards-apply" / "scripts" / "apply_block.py"
 CASE_TABLE = HERE / "fixtures" / "coexistence-case-table.json"
-UPSTREAM_REL = Path("skills") / "method" / "bmad-project-context" / "references" / "template.md"  # grouped layout (BMAD v7.2.0)
+UPSTREAM_REL = Path("skills") / "method" / "bmad-project-context" / "references" / "template.md"  # grouped layout
+# The FOREIGN marker-fenced block the coexistence cases write alongside ours. Frozen at the BMAD v7.2.x
+# content and no longer read from the pin (Story 41.1).
+#
+# It WAS read live from `<tree>/UPSTREAM_REL`, so that a change to upstream's markers would break this test.
+# At v7.3.0 that fired: upstream's bmad-project-context stopped fencing its block. It now calls those markers
+# legacy, offers to remove them, edits AGENTS.md directly, and confines nothing between markers - its edit is
+# an LLM-authored diff the user approves per section, which cannot be simulated deterministically.
+#
+# So the arm keeps every case and drops the false claim: it models A foreign fenced block, which is what other
+# tools still write and what upstream itself must handle when it meets one. `check_upstream_unfenced()` below
+# watches for upstream regaining markers, in which case the live model should come back.
+FOREIGN_TEMPLATE = Path(__file__).resolve().parent / "fixtures" / "legacy-fenced-block-template.md"
 MA_AGENTS = ("<!-- ma-agents:start -->", "<!-- ma-agents:end -->")
 IMPORT_LINE = "@AGENTS.md"
 
@@ -92,6 +105,30 @@ def u8(s: str) -> bytes:
 
 
 # ----------------------------------------------------------------------------- upstream, read at run time
+
+
+def check_upstream_unfenced(pinned: Path, up: dict) -> list[str]:
+    """The inverse of the check this test used to make (Story 41.1).
+
+    Upstream no longer fences its context block, which is why the writer modelled above is a frozen foreign
+    block rather than current upstream. Two ways that can go stale, both of which quietly empty the arm:
+    upstream regains markers, or somebody re-records the frozen fixture from a later pin.
+
+    The markers are taken from the frozen fixture, never typed here: the self-check elsewhere in this file
+    forbids upstream text in this source, and it is right to.
+    """
+    problems = []
+    start, end = up["markers"]
+    if pinned.is_file():
+        current = pinned.read_text(encoding="utf-8")
+        if start in current or end in current:
+            problems.append(f"{pinned}: the pinned bmad-project-context template has marker fencing again. "
+                            "That is good news: point load_upstream() back at the pinned template and this "
+                            "test verifies real coexistence again, instead of a representative foreign block.")
+        if current.replace("\r\n", "\n") == FOREIGN_TEMPLATE.read_text(encoding="utf-8").replace("\r\n", "\n"):
+            problems.append(f"{FOREIGN_TEMPLATE}: re-recorded from the current pin. It must stay frozen at the "
+                            "v7.2.x fenced content, or the cases that use it stop testing anything.")
+    return problems
 
 
 def load_upstream(file: Path) -> dict:
@@ -337,11 +374,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.tree is None:
         print("prerequisite: --tree or BMAD_V7_TREE is required", file=sys.stderr)
         return 2
-    template = Path(args.tree).resolve() / UPSTREAM_REL
     try:
-        UP = load_upstream(template)
+        UP = load_upstream(FOREIGN_TEMPLATE)
     except (FileNotFoundError, AssertionError) as error:
         print(f"FATAL: {error}", file=sys.stderr)
+        return 2
+    tripwires = check_upstream_unfenced(Path(args.tree).resolve() / UPSTREAM_REL, UP)
+    if tripwires:
+        for problem in tripwires:
+            print(f"FATAL: {problem}", file=sys.stderr)
         return 2
     TABLE = json.loads(CASE_TABLE.read_text(encoding="utf-8"))
     CASES = TABLE["cases"]
@@ -358,6 +399,28 @@ def main(argv: list[str] | None = None) -> int:
             expected, _ = model_expected(c, import_rule=False)
             assert expected == c["expected"], f"model port differs from the committed table at {c['id']}"
     test("case table: 32 cases of 36.5, markers as recorded, model port reproduces every expected value", t_table)
+
+    def t_table_in_sync():
+        """The copy of ma-agents' table is not silently stale (Story 41.1).
+
+        It drifted once and nobody noticed: the `ma-agents` bodies here predated Story 39.7 AC3, so this
+        test simulated a block WITHOUT the tool-managed retain notice for as long as that notice has
+        existed. That notice is the whole of what protects our block from an agent editing AGENTS.md
+        freely, which is exactly what upstream's bmad-project-context started doing at v7.3.0 - so a
+        coexistence test that leaves it out tests the wrong block.
+
+        Cross-repository byte equality cannot be checked from here, so this pins the one property that
+        matters and was wrong: every ma-agents body opens with the tool-managed notice.
+        """
+        bodies = [b for b in TABLE["bodies"]["ma-agents"] if b]
+        assert bodies, "no ma-agents bodies in the table"
+        for body in bodies:
+            first = body.split("\n", 1)[0]
+            assert first.startswith("> Tool-managed block, written by "), (
+                "the ma-agents body in the copied case table does not open with the tool-managed notice; "
+                "the copy is stale - re-copy it from ma-agents test/fixtures/instruction-file-coexistence/"
+                "case-table.json, which is its source of truth")
+    test("the copied case table is in step with ma-agents: every ma-agents body carries the tool-managed notice", t_table_in_sync)
 
     def t_no_upstream_text():
         needles = [*UP["markers"], *[l for l in UP["body"] if len(l.strip()) > 12]]

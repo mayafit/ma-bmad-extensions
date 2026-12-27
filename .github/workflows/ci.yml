@@ -13,12 +13,12 @@ permissions:
 
 env:
   # bmadRef.core of ma-agents 4.x: the one BMAD-METHOD commit these modules are built and tested against.
-  # BMAD v7.2.1 (Decision P5-14.1; re-pinned from v7.2.0 of P5-13.1). The commit is pinned, not the tag: a tag
+  # BMAD v7.3.0 (Story 41.1; re-pinned from v7.2.1 of P5-14.1). The commit is pinned, not the tag: a tag
   # can move. The tree is grouped, skills/<module>/<skill>/; tools/bmad_tree.py reads it.
   # The `bmad` required_skills version of the four bmod.toml records tracks THIS tree's bmod-core-tools version
   # (Decision P5-15.1), so a move here moves all four records in the same commit (P5-15.5); tools/test_pin.py
   # `record-version` is the fence.
-  BMAD_CORE: 5b9138e610fb5f9d16e302b4be3f5f031f440864
+  BMAD_CORE: 8ab4695d53138a554fb473030fd11cfb47c6dafc
   # bmadRef.skillsCli of ma-agents: the npm `skills` version the installer bundles. ma-agents is the source of
   # truth and this value follows it (Story 40.9); tools/test_skills_cli.py fails when the two diverge.
   SKILLS_CLI: 1.10.1
@@ -65,7 +65,7 @@ jobs:
       - name: Contract validator fence exemption, every mutant red (FR303; Story 39.6)
         run: uv run --no-cache tools/test_validate_customize.py --mutants
 
-      - name: BMAD v7.2.1 re-pin - the pin, no superseded SHA, no flat upstream path, the nine-slot bind table, the texts unchanged, the four records' bmad version identical and equal to the pinned core module; every mutant red (FR280, FR290, FR302, FR303; Stories 40.6 and 40.8, Decisions P5-13, P5-14, P5-15)
+      - name: BMAD v7.3.0 re-pin - the pin, no superseded SHA, no flat upstream path, the ten-slot bind table, the texts unchanged, the four records' bmad version identical and equal to the pinned core module; every mutant red (FR280, FR290, FR302, FR303; Stories 40.6, 40.8 and 41.1, Decisions P5-13, P5-14, P5-15)
         run: uv run --no-cache tools/test_pin.py --tree "$BMAD_TREE" --mutants
 
       - name: SKILLS_CLI equals ma-agents bmadRef.skillsCli, no superseded CLI version left; every mutant red (FR280, FR283, NFR84; Story 40.9)

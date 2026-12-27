@@ -34,9 +34,15 @@ on_epic_complete = ""
 review_tier_model = "the strongest reasoning model the host exposes"
 exec_tier_model = "the fastest capable coding model the host exposes"
 
-# Which build skill runs each story: "bmad-build-auto" (unattended, the default) or "bmad-build"
-# (interactive; also used for a story whose row sets `hitl` or `plan_checkpoint`).
-build_skill = "bmad-build-auto"
+# Which skill builds each story. "bmad-agent-dev" is Amelia, the BMAD v7.3.0 developer agent, and the
+# default. She covers both modes the pipeline needs through one skill: unattended by default, and
+# interactive for a story whose row sets `hitl` or `plan_checkpoint` (the workflow passes
+# `workflow.interactive` per story; you do not configure it here).
+#
+# "bmad-build" and "bmad-build-auto" are still accepted — upstream deprecated them at v7.3.0 but still
+# ships them, and a project pinned to its own older tree may need them. They will stop working when
+# upstream retires the shims. A run on either reports that it is using a deprecated skill.
+build_skill = "bmad-agent-dev"
 
 # Stories built concurrently within one wave.
 max_parallel_stories = 3

@@ -327,7 +327,7 @@ def c_fresh(r: Runner) -> None:
         assert f"`{k}`" in text, k
     for needle in ("mapped: from `sprint_management.jira_project_key`", "default: not in the 3.x binding",
                    "4.x records no Jira site",  # AC6: jira_url is read, reported and not carried over
-                   "_bmad-output/project-layout.yaml` is kept", "lines 1-14 (publish hook block) deleted", "bind: 9 slot(s) bound"):
+                   "_bmad-output/project-layout.yaml` is kept", "lines 1-14 (publish hook block) deleted", "bind: 10 slot(s) bound"):
         assert needle in text, needle
 
 

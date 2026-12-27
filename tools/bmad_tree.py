@@ -30,6 +30,8 @@ HOME: dict[str, str] = {
     "bmad-facilitate": CORE_TOOLS,
     "bmod-method": METHOD,
     "bmad-agent-po": METHOD,
+    # Amelia, the developer agent ma-ops and ma-atlassian require from v7.3.0 (Story 41.1).
+    "bmad-agent-dev": METHOD,
     "bmad-build": METHOD,
     "bmad-build-auto": METHOD,
     "bmad-code-review": METHOD,
