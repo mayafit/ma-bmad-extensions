@@ -11,7 +11,7 @@ STORY_ID        = <id>            EPIC_FOLDER = <epic folder path>
 PLAN            = <plan path from `tickets.py find`>   STORY_FILE = <story_file path, or none>
 EPIC_BRANCH     = feature/epic-<epic id>               (none when worktrees are off)
 STORY_BRANCH    = feature/epic-<epic id>-story-<id>    WORKTREE = <path>  (none when worktrees are off)
-BUILD_SKILL     = bmad-build-auto | bmad-build
+BUILD_SKILL     = bmad-agent-dev | bmad-build-auto | bmad-build
 EXEC_MODEL      = <model>         REVIEW_MODEL = <model>
 FIX_LOOP_CAP    = <n>
 VERIFY_CMD      = <the project's verification command>
@@ -24,7 +24,17 @@ With a worktree: create it per `git-workflow-skill` (`start` with the base overr
 
 ## Pipeline
 
-1. **Build** — `BUILD_SKILL` [EXEC_MODEL]. Hand it the ticket (`STORY_REF`); it reads the entry or the story file and the epic, writes the plan `PLAN` with the ticket's criteria, implements, verifies and writes `draft` through `built` into the plan itself. A `HITL` story, or `BUILD_SKILL = bmad-build`, runs with the user in the loop. `bmad-build-auto` halting with `blocked` has already written the reason to the plan: return `blocked` with it, change nothing.
+1. **Build** — `BUILD_SKILL` [EXEC_MODEL]. Hand it the ticket (`STORY_REF`); it reads the entry or the story file and the epic, writes the plan `PLAN` with the ticket's criteria, implements, verifies and writes `draft` through `built` into the plan itself. A build halting with `blocked` has already written the reason to the plan: return `blocked` with it, change nothing.
+
+   **INVOCATION — interactive or not.** The pipeline runs unattended; a `HITL` story runs with the user in the loop.
+
+   - `bmad-agent-dev` (Amelia, the default from BMAD v7.3.0) takes the mode as a flag on its own render command:
+     `--set workflow.interactive=false` normally, `--set workflow.interactive=true` when `HITL` is true. Do not pass
+     `workflow.orchestrator`: this pipeline is the orchestrator, and Amelia is being asked to build ONE story.
+   - `bmad-build` / `bmad-build-auto` (deprecated upstream, still accepted) carry the mode in the skill name instead:
+     `bmad-build-auto` unattended, `bmad-build` with the user. A `HITL` story runs `bmad-build` whichever of the two is
+     configured. Say once, in the run ledger, that the run is using a deprecated build skill and that
+     `build_skill = "bmad-agent-dev"` is the current one.
    **Size gate**: when the plan reveals more than one independent shippable goal, or more work than one pipeline run can finish and verify, build nothing and return `needs-split` with a proposal (the smallest set of single-goal stories, each with its criteria and prerequisites). The orchestrator hands it to Sofia.
 2. **Code review** — `bmad-code-review` [REVIEW_MODEL] on the story diff, against the plan and the ticket.
 3. **Review lenses** — `bmad-review` [REVIEW_MODEL] on the same diff: the adversarial and edge-case lenses at least.

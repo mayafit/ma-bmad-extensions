@@ -1,5 +1,5 @@
 # Bind target table of ma-atlassian (ma-agents PRD F29 "Bind target table" and "Jira store"; FR289, FR290,
-# FR291; Decisions P5-11.4 and P5-13.2). Fixed for the pinned BMAD-METHOD commit (bmadRef.core, v7.2.1).
+# FR291; Decisions P5-11.4 and P5-13.2). Fixed for the pinned BMAD-METHOD commit (bmadRef.core, v7.3.0).
 # `scripts/bind.py` reads this file: it is data, not guidance.
 #
 # [[slot]]  One owned key of one upstream skill: `skill`, `table` (`workflow` or `agent`), `key`, `role` (what
@@ -51,7 +51,8 @@ jira_maps = "{mcp_branch} the ticket store is jira-onprem, default project {jira
 publish_board = "{mcp_branch} publish the tickets this board operation changed to {tickets_destination}: each changed ticket file and plan file, and only those. {publish_engine} {no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The changed ticket and plan files in {local_store} are the record of this board operation; say once that nothing was published because this agent has no Atlassian MCP tools. The board change stands in either branch."
 publish_store = "{mcp_branch} publish the ticket pages of the initiative store to {tickets_destination}. {publish_engine} {no_mcp_branch} publish nothing, call no Confluence tool and make no network request. The ticket files in {local_store} are the record of the store change; say once that nothing was published because this agent has no Atlassian MCP tools. The store change stands in either branch."
 
-# The nine slots on six skills of Decision P5-13.2, measured at BMAD v7.2.0 (Story 40.6) and re-read
+# The ten slots on seven skills of Decision P5-13.2 (nine at BMAD v7.2.0, Story 40.6; bmad-agent-dev
+# added at v7.3.0 by Story 41.1), re-read
 # unchanged at v7.2.1 (Story 40.8, AC7: the v7.2.1 delta adds, renames and removes no skill and touches no
 # customize.toml, so the table does not move). Upstream removed the
 # five planning skills of the earlier table (PRD, architecture, UX, product brief, PR/FAQ); every planning, UX and
@@ -77,6 +78,28 @@ form = "list"
 text = "read_planning"
 
 # Read the ticket's Confluence page at activation (FR290).
+#
+# Amelia FIRST (Story 41.1): from BMAD v7.3.0 `bmad-agent-dev` is the developer
+# agent, and `bmad-build` / `bmad-build-auto` are deprecated. Without this slot
+# anyone following upstream's advice to use Amelia silently loses the ticket
+# page — the binding would still be reported as applied, because it was, to two
+# skills they no longer run.
+#
+# NOTE THE TABLE. Amelia declares `activation_steps_prepend` under `[agent]`,
+# not `[workflow]` like the two build skills below — she is an agent skill, as
+# `bmad-agent-po` is. Binding her at `workflow` would target a key that does
+# not exist.
+[[slot]]
+skill = "bmad-agent-dev"
+table = "agent"
+key = "activation_steps_prepend"
+role = "read the ticket's Confluence page"
+form = "list"
+text = "read_ticket_page"
+
+# The two deprecated build skills still ship at v7.3.0, and a project may still
+# run them by name, so they keep their binding. Remove these two slots when
+# upstream retires the shims.
 [[slot]]
 skill = "bmad-build"
 table = "workflow"

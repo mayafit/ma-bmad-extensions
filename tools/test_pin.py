@@ -2,12 +2,12 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""The re-pin to BMAD v7.2.1 holds (Stories 40.6 and 40.8; Decisions P5-13, P5-14, P5-15; FR280, FR281, FR290,
+"""The re-pin to BMAD v7.3.0 holds (Stories 40.6, 40.8 and 41.1; Decisions P5-13, P5-14, P5-15; FR280, FR281, FR290,
 FR302, FR303).
 
 Checks, each a function of the repository root so a mutant can run it on a scratch copy:
 
-  pin         `BMAD_CORE` in `.github/workflows/ci.yml` is the full v7.2.1 commit, written once.
+  pin         `BMAD_CORE` in `.github/workflows/ci.yml` is the full v7.3.0 commit, written once.
   old-pin     No file (binaries skipped) under `.github/`, `tools/`, `skills/` or `references/` names a
               SUPERSEDED pin, by any prefix of seven or more hex digits of its SHA. `OLD_PINS` holds every one
               of them — the pre-GA pin of Story 40.6 and the v7.2.0 pin this story replaced — because a fence
@@ -33,8 +33,8 @@ Checks, each a function of the repository root so a mutant can run it on a scrat
               for the skills and records this repository reads by name. The tree is grouped,
               `skills/<module>/<skill>/`, read through `tools/bmad_tree.py`. Installed skills stay flat
               (`.claude/skills/<skill>/`) and are not matched.
-  slot-set    `bind-targets.toml` declares exactly the nine slots of Decision P5-13.2, as a set by skill, table
-              and key: an added slot fails as surely as a removed one, a duplicate fails, the count is nine, no
+  slot-set    `bind-targets.toml` declares exactly the ten slots of Decision P5-13.2 as Story 41.1 extended it, as a set by skill, table
+              and key: an added slot fails as surely as a removed one, a duplicate fails, the count is ten, no
               slot names a skill upstream removed, and no slot names `on_complete` on `bmad-facilitate`.
   texts       The `[vars]` and `[text]` sections of `bind-targets.toml` are byte-identical to `TEXT_SHA256`, the
               conditional texts Story 40.3 wrote. A rewrite of a bound text re-pins these two hashes in the same
@@ -65,10 +65,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bmad_tree  # noqa: E402  (the names this repository reads the upstream tree by)
 
-PIN = "5b9138e610fb5f9d16e302b4be3f5f031f440864"  # BMAD v7.2.1 (Decision P5-14.1; `git ls-remote --tags` v7.2.1^{})
+PIN = "8ab4695d53138a554fb473030fd11cfb47c6dafc"  # BMAD v7.3.0 (Story 41.1; `git ls-remote --tags` v7.3.0^{})
 # The version of `bmod-core-tools` in the tree at PIN: the number all four records declare for `bmad`
 # (Decision P5-15.1). It moves with PIN, in the same commit as PIN (P5-15.3(b), P5-15.5).
-REQUIRED_BMAD = "7.2.1"
+REQUIRED_BMAD = "7.3.0"
 # The four module records, by path: a count alone would not notice a renamed or a nested record.
 RECORDS = frozenset(f"skills/bmod-ma-{code}/bmod.toml" for code in ("atlassian", "knowledge", "ops", "standards"))
 # Every superseded pin, each assembled so this file does not name it in one piece. A pin joins this tuple when
@@ -77,6 +77,7 @@ RECORDS = frozenset(f"skills/bmod-ma-{code}/bmod.toml" for code in ("atlassian",
 OLD_PINS = (
     "e734" + "d3ac3c0f4ea31cc2c2bbbe79e86e54f2cae6",  # pre-GA (fenced by Story 40.6)
     "c978" + "bf8542c3f13f734dc70356266d40514c3a94",  # BMAD v7.2.0 (superseded by Story 40.8)
+    "5b91" + "38e610fb5f9d16e302b4be3f5f031f440864",  # BMAD v7.2.1 (superseded by Story 41.1)
 )
 FENCED = (".github", "tools", "skills", "references")
 # Files at the repository root the fence also reads. The README names the pin, so leaving it outside the fence
@@ -116,6 +117,11 @@ TARGETS = Path("skills") / "ma-atlassian-bind" / "references" / "bind-targets.to
 SLOTS = frozenset({
     ("bmad-facilitate", "workflow", "external_handoffs"),
     ("bmad-facilitate", "workflow", "external_sources"),
+    # Amelia, the v7.3.0 developer agent. `agent`, not `workflow`: she declares
+    # activation_steps_prepend under [agent], as bmad-agent-po does (Story 41.1).
+    ("bmad-agent-dev", "agent", "activation_steps_prepend"),
+    # Deprecated upstream at v7.3.0 but still shipped, so still bound. These two
+    # leave the set when upstream retires the shims.
     ("bmad-build", "workflow", "activation_steps_prepend"),
     ("bmad-build-auto", "workflow", "activation_steps_prepend"),
     ("bmad-code-review", "workflow", "activation_steps_prepend"),
@@ -161,7 +167,7 @@ def check_pin(repo: Path) -> list[str]:
     ci = read(repo / ".github" / "workflows" / "ci.yml")
     found = re.findall(r"^\s*BMAD_CORE:\s*(\S+)\s*$", ci, re.M)
     if found != [PIN]:
-        return [f".github/workflows/ci.yml: BMAD_CORE is {found}, expected exactly [{PIN}] (BMAD v7.2.1)"]
+        return [f".github/workflows/ci.yml: BMAD_CORE is {found}, expected exactly [{PIN}] (BMAD v7.3.0)"]
     return []
 
 
@@ -213,14 +219,14 @@ def check_slot_set(repo: Path) -> list[str]:
         return [f"{TARGETS.as_posix()}: `slot` is not an array of [[slot]] tables"]
     slots = [(s.get("skill"), s.get("table"), s.get("key")) for s in entries]
     problems = []
-    if len(slots) != 9:
-        problems.append(f"{TARGETS.as_posix()}: {len(slots)} slot(s), expected nine (Decision P5-13.2)")
+    if len(slots) != 10:
+        problems.append(f"{TARGETS.as_posix()}: {len(slots)} slot(s), expected ten (Decision P5-13.2, extended by Story 41.1)")
     dupes = sorted({s for s in slots if slots.count(s) > 1})
     if dupes:
         problems.append(f"{TARGETS.as_posix()}: duplicated slot(s) {dupes}")
     got = set(slots)
     for extra in sorted(got - SLOTS):
-        problems.append(f"{TARGETS.as_posix()}: slot {extra} is not one of the nine")
+        problems.append(f"{TARGETS.as_posix()}: slot {extra} is not one of the ten")
     for lost in sorted(SLOTS - got):
         problems.append(f"{TARGETS.as_posix()}: slot {lost} is missing")
     for skill, table, key in sorted(got):
@@ -228,8 +234,8 @@ def check_slot_set(repo: Path) -> list[str]:
             problems.append(f"{TARGETS.as_posix()}: slot on {skill}, which BMAD v7.2.0 removed")
         if skill == "bmad-facilitate" and key == "on_complete":
             problems.append(f"{TARGETS.as_posix()}: bmad-facilitate [{table}] on_complete is bound; it must stay unbound (P5-13.2)")
-    if len({s[0] for s in slots}) != 6 and not problems:
-        problems.append(f"{TARGETS.as_posix()}: {len({s[0] for s in slots})} skills, expected six")
+    if len({s[0] for s in slots}) != 7 and not problems:
+        problems.append(f"{TARGETS.as_posix()}: {len({s[0] for s in slots})} skills, expected seven")
     return problems
 
 
@@ -372,10 +378,10 @@ def check_core_version(repo: Path, tree: Path | None = None) -> list[str]:
 
 
 CHECKS = {
-    "pin": (check_pin, "BMAD_CORE is the v7.2.1 commit"),
+    "pin": (check_pin, "BMAD_CORE is the v7.3.0 commit"),
     "old-pin": (check_old_pin, "no file under .github/, tools/, skills/, references/ names a superseded pin"),
     "flat-paths": (check_flat_paths, "no workflow or tool reads the upstream tree by the flat layout"),
-    "slot-set": (check_slot_set, "bind-targets.toml is exactly the nine slots of P5-13.2; on_complete unbound"),
+    "slot-set": (check_slot_set, "bind-targets.toml is exactly the ten slots of P5-13.2 + 41.1; on_complete unbound"),
     "texts": (check_texts, "[vars] and [text] byte-identical to the conditional texts of Story 40.3"),
     "sources": (check_sources, "every required_skills source names the group folder the pin keeps that skill in"),
     "record-version": (check_record_version, f"all four records declare bmad {REQUIRED_BMAD}, the pinned core module's version"),
@@ -436,10 +442,11 @@ MUTANTS = (
      _replace(REC, f'skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools"',
               f'skill = "bmad", version = "{REQUIRED_BMAD}", source = "github:bmad-code-org/BMAD-METHOD/skills/method"'), "sources"),
     ("a required skill this repository cannot place",
-     _replace(REC, 'skill = "bmad-build", source', 'skill = "bmad-elsewhere", source'), "sources"),
+     _replace(REC, 'skill = "bmad-agent-dev", source', 'skill = "bmad-elsewhere", source'), "sources"),
     ("pin back to the pre-GA commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PINS[0]}"), "pin"),
     ("pin back to the v7.2.0 commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PINS[1]}"), "pin"),
-    ("pin given as the tag", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", "BMAD_CORE: v7.2.1"), "pin"),
+    ("pin back to the v7.2.1 commit", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", f"BMAD_CORE: {OLD_PINS[2]}"), "pin"),
+    ("pin given as the tag", _replace(".github/workflows/ci.yml", f"BMAD_CORE: {PIN}", "BMAD_CORE: v7.3.0"), "pin"),
     ("pre-GA SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PINS[0]}\n"), "old-pin"),
     ("v7.2.0 SHA re-inserted in the workflow", _append(".github/workflows/ci.yml", f"# {OLD_PINS[1]}\n"), "old-pin"),
     ("pre-GA short SHA re-inserted in a tool", _append("tools/bmad_tree.py", f"# pinned at {OLD_PINS[0][:7]}\n"), "old-pin"),
@@ -473,7 +480,10 @@ MUTANTS = (
     ("v7.2.0 SHA re-inserted in a PowerShell script", _append("skills/self-signed-cert/scripts/generate-cert.ps1", f"\n# {OLD_PINS[1][:8]}\n"), "old-pin"),
     ("bind table not an array of tables", _replace(T, '[[slot]]\nskill = "bmad-facilitate"\ntable = "workflow"\nkey = "external_handoffs"', '[slot]\nskill = "bmad-facilitate"\ntable = "workflow"\nkey = "external_handoffs"'), "slot-set"),
     ("flat template path in a tool", _replace("tools/test_apply_block.py", 'Path("skills") / "method" / "bmad-project-context"', 'Path("skills") / "bmad-project-context"'), "flat-paths"),
-    ("flat path in a fixture", _replace("tools/fixtures/coexistence-case-table.json", "from skills/method/bmad-project-context/references/template.md (lines", "from skills/bmad-project-context/references/template.md (lines"), "flat-paths"),
+    # The copied table used to carry the grouped template path, and this mutant flattened it. Story 41.1
+    # froze the foreign template as a local fixture, so the table names no upstream path at all; the mutant
+    # now introduces one, which proves the same thing: flat-paths is live over the fixtures.
+    ("flat path in a fixture", _replace("tools/fixtures/coexistence-case-table.json", "from the frozen fixture legacy-fenced-block-template.md (lines", "from skills/bmad-project-context/references/template.md (lines"), "flat-paths"),
     ("on_complete bound on bmad-facilitate", _append(T, ON_COMPLETE), "slot-set"),
     ("a removed skill's slot added back", _append(T, PRD), "slot-set"),
     ("a slot duplicated", _append(T, DUP), "slot-set"),
@@ -545,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     log = lambda s: print(s, flush=True)  # noqa: E731
     repo = args.repo.resolve()
-    log("\n  BMAD v7.2.1 re-pin (Stories 40.6 and 40.8)\n")
+    log("\n  BMAD v7.3.0 re-pin (Stories 40.6, 40.8 and 41.1)\n")
     tree = args.tree.resolve() if args.tree else None
     failed = run_checks(repo, list(CHECKS), log, tree)
     green: list[str] = []

@@ -12,7 +12,7 @@ still run as `uv run --no-cache` subprocesses, as in a real run). The store star
 `skills/ma-atlassian-bind/config/jira-onprem-ticketing.toml` (Story 38.2), unless `--starter FILE` names
 another; the expected key counts are read from it.
 
-The bind target table is the nine slots on six skills of Decision P5-13.2 at BMAD v7.2.0 (Story 40.6); the
+The bind target table is the ten slots on seven skills of Decision P5-13.2 as Story 41.1 extended it; the
 one target without a `workflow.md` is `bmad-facilitate`, whose `on_complete` stays unbound.
 
 The texts each slot carries are the conditionals of Story 40.3 (Decisions P5-12.2, P5-12.3, P5-13.3): with
@@ -71,7 +71,7 @@ VALIDATOR = HERE / "validate_customize.py"
 CORE_RECORDS = ("bmod-core-tools", "bmod-method")
 MODULE_FOLDERS = ("bmod-ma-atlassian", "ma-atlassian-bind", "ma-atlassian-confluence-plan", "ma-atlassian-confluence-record-root-page")
 NO_WORKFLOW = ("bmad-facilitate",)  # the one bind target without a workflow.md at BMAD v7.2.0 (P5-13.4)
-SLOTS = 9  # Decision P5-13.2: nine slots on six skills
+SLOTS = 10  # Decision P5-13.2 + Story 41.1 (bmad-agent-dev): ten slots on seven skills
 # The five questions of FR300 (Decision P5-12.6), as `bmod-ma-atlassian/bmod.toml` declares them since Story
 # 40.4. Four more were asked before it -- two sites and two MCP server names -- and the setup below answers
 # exactly what the record lists, so a question re-added to the record would make this dict incomplete and the
@@ -321,15 +321,17 @@ def c_conditional(r: Runner) -> None:
          "bmad-agent-po [workflow] board_after"),
         ("fallback-not-local", "read the documents of earlier runs in {local_store} and use what applies",
          "use whatever you remember", "bmad-facilitate [workflow] external_sources"),
+        # Named for when the table had nine slots; Story 41.1 made it ten, so this adds an
+        # eleventh. The tag is kept so the mutant's history stays greppable.
         ("tenth-slot", "[text]\npublish_planning", "[text]\nbare = \"Publish the document.\"\npublish_planning",
-         "expected 9"),
+         "expected 10"),
     ]
     for tag, old, new, expected in mutants:
         copy = mutate(work, tag, old, new)
         if tag == "tenth-slot":
             copy.write_text(copy.read_text(encoding="utf-8")
                             + '\n[[slot]]\nskill = "bmad-build"\ntable = "workflow"\nkey = "activation_steps_append"\n'
-                              'role = "a tenth slot with no conditional"\nform = "list"\ntext = "bare"\n', encoding="utf-8")
+                              'role = "one slot too many, with no conditional"\nform = "list"\ntext = "bare"\n', encoding="utf-8")
         problems = conditional_problems(copy)
         assert any(expected in p for p in problems), (tag, problems)
     # the mutated tables are data for the checker only; the shipped table is still clean
@@ -342,7 +344,7 @@ def c_no_credentials(r: Runner) -> None:
     code, out = r.call("bind", p)
     assert code == 0, out
     written = sorted({custom(p, f"{s['skill']}.toml") for s in table_slots()} | {custom(p, "ticketing-store-config.toml")})
-    assert len(written) == 7 and all(f.is_file() for f in written), [f.name for f in written]
+    assert len(written) == 8 and all(f.is_file() for f in written), [f.name for f in written]
     hits = []
     for path in written:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
@@ -705,7 +707,7 @@ def c_render(r: Runner) -> None:
                       "--skill", str(r.w.skills / skill)])
         assert result.returncode == 0 and not result.stdout.startswith("HALT"), f"{skill}: {result.stdout[-400:]}"
         rendered += 1
-    assert rendered == 5, rendered  # bmad-agent-po, bmad-build, bmad-build-auto, bmad-code-review, bmad-retrospective
+    assert rendered == 6, rendered  # bmad-agent-dev, bmad-agent-po, bmad-build, bmad-build-auto, bmad-code-review, bmad-retrospective
 
 
 def c_validator(r: Runner) -> None:
@@ -717,7 +719,7 @@ def c_validator(r: Runner) -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     # seven: one per bound skill (six at BMAD v7.2.0) and the store file. There is no `config.user.toml`
     # any more -- the module declares no user-scoped question (Story 40.4 AC2).
-    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 7 override file(s), 0 finding(s)", result.stdout
+    assert result.stdout.strip().splitlines()[-1] == "OK: 0 member file(s), 8 override file(s), 0 finding(s)", result.stdout
     # AC8: the validator reaches every one of the six written files, not just the directory -- the written file
     # is what the agent reads, and `bmad-facilitate` has no workflow.md for render_skill.py to halt on. The
     # report is read per file: each target's `<skill>.toml` is an override the validator opened, it holds the
@@ -728,7 +730,7 @@ def c_validator(r: Runner) -> None:
     assert report["ok"] and not report["findings"], report["findings"]
     seen = {e["skill"]: e for e in report["overrides"] if e["skill"]}
     targets = sorted({s["skill"] for s in table_slots()})
-    assert len(targets) == 6, targets
+    assert len(targets) == 7, targets
     for skill in targets:
         assert custom(p, f"{skill}.toml").is_file(), skill
         assert skill in seen, (skill, sorted(seen))
@@ -805,7 +807,7 @@ def c_no_jira_store(r: Runner) -> None:
 CASES = {
     "conditional": (c_conditional, "every slot's text names both branches, the fallback is the local store, no .cjs; six table mutants red (Story 40.3 AC1-AC3)"),
     "no-credentials": (c_no_credentials, "no endpoint, credential, Authorization header or site URL in the files bind wrote or in any resolved text; four mutants red (AC4)"),
-    "fresh": (c_fresh, "fresh bind: the nine slots declared at the pin, status bound, on_complete unbound, --check clean, every starter key, read_store.py, bmad-facilitate through the resolver"),
+    "fresh": (c_fresh, "fresh bind: the ten slots declared at the pin, status bound, on_complete unbound, --check clean, every starter key, read_store.py, bmad-facilitate through the resolver"),
     "idempotent": (c_idempotent, "re-bind writes nothing (bytes and mtime unchanged)"),
     "collision": (c_collision, "a user key: collision, file unchanged; a personal-layer scalar: collision, nothing written; unbind then restores the tree with the collision in place (AC5, AC6)"),
     "undeclared": (c_undeclared, "undeclared or reshaped slot: reported missing, never written, earlier pair removed, render still exits 0"),
@@ -818,7 +820,7 @@ CASES = {
     "resolver": (c_resolver_check, "a target without workflow.md whose values the resolver does not return: file restored"),
     "contract-check": (c_contract_check, "a file resolve_customization.py --check rejects (undeclared key): refused, left byte for byte (P5-13.4)"),
     "orphaned": (c_orphaned, "pairs left for a skill no longer a target (removed at v7.2.0): status reports, bind removes byte for byte"),
-    "render": (c_render, "render_skill.py exits 0 on the five bound targets that have a workflow.md"),
+    "render": (c_render, "render_skill.py exits 0 on the six bound targets that have a workflow.md"),
     "validator": (c_validator, "bind's output passes tools/validate_customize.py (36.4 contract)"),
     "cli": (c_cli, "command line: uv run --no-cache bind.py --help / bind / status; exit 2 without _bmad"),
     "no-jira-store": (c_no_jira_store, "bind without --jira-store: no store file, no Jira URL / rest/api/ / credential name under _bmad/custom/; status normal; unbind removes store keys"),
